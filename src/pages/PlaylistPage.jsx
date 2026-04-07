@@ -22,11 +22,13 @@ import { formatDuration } from "../data/utils";
 import Loading from "../components/Loading";
 import AddtoPlayList from "../components/AddtoPlayList";
 import { useSync } from "../context/SyncContext";
+import { useToast } from "../context/ToastContext";
 
 const CollectionPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { playPlaylist, currentTrack, isPlaying } = usePlayer();
+  const { showToast } = useToast();
 
   const {
     insertTrackToBackUp,
@@ -100,7 +102,7 @@ const CollectionPage = () => {
             .toArray();
           const album = await db.albums.get(song.album_id);
           return { ...song, artists, album };
-        })
+        }),
       );
 
       return {
@@ -125,7 +127,7 @@ const CollectionPage = () => {
             .anyOf(song.artist_ids)
             .toArray();
           return { ...song, artists, album };
-        })
+        }),
       );
 
       return {
@@ -155,7 +157,7 @@ const CollectionPage = () => {
             .toArray();
           const alb = await db.albums.get(song.album_id);
           return { ...song, artists, album: alb };
-        })
+        }),
       );
 
       return {
@@ -197,9 +199,11 @@ const CollectionPage = () => {
       if (playlist) {
         const newSongs = playlist.song_ids.filter((sId) => sId !== songId);
         await db.playlists.update(collectionData.id, { song_ids: newSongs });
+        showToast("Removed from playlist", "info");
       }
     } else if (window.confirm("Confirm permanent deletion from library?")) {
       await db.songs.delete(songId);
+      showToast("Song deleted", "info");
     }
 
     setActiveMenu(null);
@@ -210,8 +214,8 @@ const CollectionPage = () => {
       (song) =>
         song.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         song.artists.some((a) =>
-          a.name.toLowerCase().includes(searchQuery.toLowerCase())
-        )
+          a.name.toLowerCase().includes(searchQuery.toLowerCase()),
+        ),
     ) || [];
 
   if (!collectionData) return <Loading />;
@@ -448,7 +452,7 @@ const CollectionPage = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveMenu(
-                          activeMenu === track.id ? null : track.id
+                          activeMenu === track.id ? null : track.id,
                         );
                       }}
                       className="p-2 rounded-xl hover:bg-bgMain text-text-muted transition-colors"

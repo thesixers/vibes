@@ -29,8 +29,18 @@ const Sidebar = () => {
 
   const navItems = [
     { icon: Home, label: "Home", path: "/", color: "text-blue-400" },
-    { icon: Search, label: "Search", path: "/search", color: "text-emerald-400" },
-    { icon: Library, label: "Library", path: "/library", color: "text-purple-400" },
+    {
+      icon: Search,
+      label: "Search",
+      path: "/search",
+      color: "text-emerald-400",
+    },
+    {
+      icon: Library,
+      label: "Library",
+      path: "/library",
+      color: "text-purple-400",
+    },
   ];
 
   const sidebarVariants = {
@@ -45,20 +55,23 @@ const Sidebar = () => {
       className="h-full bg-surface border-r border-slate-100 dark:border-white/5 flex flex-col relative z-50 overflow-hidden"
     >
       {/* 1. BRAND HEADER - RESTORED VIBES */}
-      <div className={`flex items-center p-6 mb-4 ${isCollapsed ? "justify-center" : "justify-between"}`}>
+      <div
+        className={`flex items-center p-6 mb-4 ${isCollapsed ? "justify-center" : "justify-between"}`}
+      >
         {!isCollapsed && (
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl overflow-hidden  from-primary  flex items-center justify-center text-white shadow-soft">
-              
               <img src={icon} alt="Vibes Logo" className="w-full h-full" />
             </div>
             <div className="flex flex-col">
-              <span className="font-black text-xl tracking-tight text-text-main leading-none">Vibes</span>
+              <span className="font-black text-xl tracking-tight text-text-main leading-none">
+                Vibes
+              </span>
               <span className="text-[9px] font-bold text-primary uppercase tracking-widest mt-1 opacity-80"></span>
             </div>
           </div>
         )}
-        
+
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}
           className="p-2 rounded-xl border border-slate-100 dark:border-white/5 text-text-muted hover:text-primary transition-all shadow-sm"
@@ -83,10 +96,10 @@ const Sidebar = () => {
           >
             {({ isActive }) => (
               <>
-                <item.icon 
-                  size={22} 
-                  strokeWidth={isActive ? 2.5 : 2} 
-                  className={`shrink-0 transition-colors ${isActive ? "text-white" : item.color}`} 
+                <item.icon
+                  size={22}
+                  strokeWidth={isActive ? 2.5 : 2}
+                  className={`shrink-0 transition-colors ${isActive ? "text-white" : item.color}`}
                 />
                 {!isCollapsed && (
                   <span className="text-sm font-bold tracking-tight">
@@ -111,7 +124,9 @@ const Sidebar = () => {
           >
             <RotateCcw size={22} />
           </motion.div>
-          {!isCollapsed && <span className="text-sm font-bold">Sync Library</span>}
+          {!isCollapsed && (
+            <span className="text-sm font-bold">Sync Library</span>
+          )}
         </button>
       </nav>
 
@@ -119,8 +134,13 @@ const Sidebar = () => {
       <div className="px-4 pb-6 flex flex-col overflow-hidden min-h-0">
         {!isCollapsed && (
           <div className="flex items-center justify-between px-2 mb-4">
-            <h3 className="text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">Data Streams</h3>
-            <button onClick={() => navigate("/library")} className="text-text-muted hover:text-primary transition-colors">
+            <h3 className="text-[10px] font-black text-text-muted uppercase tracking-[0.2em]">
+              Data Streams
+            </h3>
+            <button
+              onClick={() => navigate("/library")}
+              className="text-text-muted hover:text-primary transition-colors"
+            >
               <Plus size={16} strokeWidth={3} />
             </button>
           </div>
@@ -136,7 +156,11 @@ const Sidebar = () => {
             <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-500/20 text-blue-500 flex items-center justify-center shrink-0 border border-blue-200/50">
               <Disc size={16} />
             </div>
-            {!isCollapsed && <span className="text-sm font-bold text-text-main truncate">My Songs</span>}
+            {!isCollapsed && (
+              <span className="text-sm font-bold text-text-main truncate">
+                My Songs
+              </span>
+            )}
           </button>
 
           {userPlaylists.map((playlist) => (
@@ -148,11 +172,15 @@ const Sidebar = () => {
                 }`}
               >
                 <div className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-500/20 text-primary flex items-center justify-center shrink-0 overflow-hidden border border-orange-200/50">
-                   {playlist.cover_image?.url ? (
-                     <img src={playlist.cover_image.url} className="w-full h-full object-cover" alt="" />
-                   ) : (
-                     <ListMusic size={16} />
-                   )}
+                  {playlist.cover_image?.url ? (
+                    <img
+                      src={playlist.cover_image.url}
+                      className="w-full h-full object-cover"
+                      alt=""
+                    />
+                  ) : (
+                    <ListMusic size={16} />
+                  )}
                 </div>
                 {!isCollapsed && (
                   <span className="text-sm font-bold text-text-muted group-hover/item:text-text-main truncate flex-1 text-left">
@@ -160,10 +188,13 @@ const Sidebar = () => {
                   </span>
                 )}
               </button>
-              
+
               {!isCollapsed && (
                 <button
-                  onClick={(e) => { e.stopPropagation(); setPlaylistDeleteID(playlist.id); }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setPlaylistDeleteID(playlist.id);
+                  }}
                   className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover/item:opacity-100 p-1.5 text-text-muted hover:text-red-500 transition-all"
                 >
                   <Trash2 size={14} />
@@ -176,11 +207,15 @@ const Sidebar = () => {
 
       {/* 4. FOOTER */}
       <div className="p-2 border-t border-slate-100 dark:border-white/5 bg-slate-50/30 dark:bg-white/5">
-        <div className={`flex items-center ${isCollapsed ? "justify-center" : "justify-between"}`}>
+        <div
+          className={`flex items-center ${isCollapsed ? "justify-center" : "justify-between"}`}
+        >
           <ThemeToggle />
           {!isCollapsed && (
             <div className="flex flex-col items-end">
-              <span className="text-[9px] text-text-muted font-black uppercase tracking-widest leading-none">Node 0xGX</span>
+              <span className="text-[9px] text-text-muted font-black uppercase tracking-widest leading-none">
+                Node 0xGX
+              </span>
             </div>
           )}
         </div>
@@ -195,10 +230,15 @@ const Sidebar = () => {
             exit={{ opacity: 0, scale: 0.95 }}
             className="absolute bottom-24 left-4 right-4 bg-text-main text-bgMain p-4 rounded-2xl shadow-xl z-50 flex flex-col gap-3 border border-white/10"
           >
-            <span className="text-xs font-black uppercase tracking-widest text-center">Delete Stream?</span>
+            <span className="text-xs font-black uppercase tracking-widest text-center">
+              Delete Stream?
+            </span>
             <div className="flex gap-2">
               <button
-                onClick={() => { db.playlists.delete(playlistDeleteID); setPlaylistDeleteID(null); }}
+                onClick={() => {
+                  db.playlists.delete(playlistDeleteID);
+                  setPlaylistDeleteID(null);
+                }}
                 className="flex-1 py-2 rounded-xl bg-red-500 text-white font-black text-[10px] uppercase tracking-widest hover:bg-red-600 transition shadow-sm"
               >
                 Confirm

@@ -224,8 +224,6 @@ export const PlayerProvider = ({ children }) => {
     const saved = getPlayerState();
     if (!saved) return;
 
-    console.log(saved, "**");
-
     setQueue(saved.queue || []);
     setOriginalQueue(saved.originalQueue || []);
     setCurrentIndex(saved.currentIndex ?? -1);

@@ -8,6 +8,7 @@ import {
   Plus,
   ListMusic,
   Library as LibraryIcon,
+  Trash2,
 } from "lucide-react";
 import { db } from "../data/db";
 import { useSync } from "../context/SyncContext";
@@ -16,7 +17,17 @@ import { motion, AnimatePresence } from "framer-motion";
 
 const LibraryPage = () => {
   const navigate = useNavigate();
-  const { setShowPlaylistForm } = useSync();
+  const { setShowPlaylistForm, clearSyncCache } = useSync();
+
+  const handleClearCache = () => {
+    if (
+      window.confirm(
+        "Are you sure you want to clear the internal sync cache? This will force the app to re-check all files against Spotify.",
+      )
+    ) {
+      clearSyncCache();
+    }
+  };
 
   const data = useLiveQuery(async () => {
     const ab = await db.albums.where("type").anyOf("album").toArray();
@@ -31,7 +42,6 @@ const LibraryPage = () => {
   return (
     <div className="flex-1 overflow-y-auto no-scrollbar bg-bgMain pb-32">
       <div className="p-6 md:p-12 space-y-16 max-w-7xl mx-auto">
-        
         {/* --- REFINED HEADER --- */}
         <header className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-slate-100 dark:border-white/5 pb-10">
           <div>
@@ -55,15 +65,31 @@ const LibraryPage = () => {
             </p>
           </div>
 
-          <motion.button
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={() => setShowPlaylistForm(true)}
-            className="flex items-center gap-3 bg-text-main text-bgMain px-8 py-4 rounded-xl font-black text-xs uppercase tracking-widest shadow-md hover:bg-primary hover:text-white transition-all self-start md:self-auto"
-          >
-            <Plus size={18} strokeWidth={3} />
-            <span>Create Playlist</span>
-          </motion.button>
+          <div className="flex flex-row items-center gap-3 self-start md:self-auto">
+            <motion.button
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={handleClearCache}
+              className="p-4 rounded-xl bg-surface border border-slate-200 dark:border-white/10 text-text-muted hover:text-red-500 hover:bg-red-500/10 hover:border-red-500/30 shadow-md transition-all group"
+              title="Clear Sync Cache"
+            >
+              <Trash2
+                size={18}
+                strokeWidth={2.5}
+                className="group-hover:scale-110 transition-transform"
+              />
+            </motion.button>
+
+            <motion.button
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              onClick={() => setShowPlaylistForm(true)}
+              className="flex items-center gap-3 bg-text-main text-bgMain px-8 py-4 rounded-xl font-black text-xs uppercase tracking-widest shadow-md hover:bg-primary hover:text-white transition-all"
+            >
+              <Plus size={18} strokeWidth={3} />
+              <span>Create Playlist</span>
+            </motion.button>
+          </div>
         </header>
 
         {/* --- QUICK ACTIONS --- */}
@@ -74,8 +100,12 @@ const LibraryPage = () => {
             className="group relative h-36 bg-surface border border-slate-200 dark:border-white/10 rounded-2xl p-8 flex items-center justify-between cursor-pointer shadow-sm transition-all"
           >
             <div className="relative z-10">
-              <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em] mb-2">Primary Index</h3>
-              <p className="text-3xl font-black text-text-main uppercase tracking-tighter">All Songs</p>
+              <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em] mb-2">
+                Primary Index
+              </h3>
+              <p className="text-3xl font-black text-text-main uppercase tracking-tighter">
+                All Songs
+              </p>
             </div>
             <div className="relative z-10 w-12 h-12 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex items-center justify-center text-text-muted group-hover:text-primary transition-colors">
               <ListMusic size={24} />
@@ -87,7 +117,9 @@ const LibraryPage = () => {
         <section>
           <div className="flex items-center gap-3 mb-10 px-2">
             <div className="h-4 w-1 bg-primary rounded-full" />
-            <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">Custom Compilations</h3>
+            <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">
+              Custom Compilations
+            </h3>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-8">
@@ -96,7 +128,11 @@ const LibraryPage = () => {
                 <motion.div
                   key={playlist.id}
                   initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0, transition: { delay: i * 0.05 } }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    transition: { delay: i * 0.05 },
+                  }}
                   whileHover={{ y: -6 }}
                   onClick={() => navigate(`/playlist/${playlist.id}`)}
                   className="group cursor-pointer space-y-4"
@@ -104,7 +140,9 @@ const LibraryPage = () => {
                   <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-surface border border-slate-200 dark:border-white/10 shadow-sm">
                     {playlist.cover_image?.url || playlist.cover_image_path ? (
                       <img
-                        src={playlist.cover_image?.url || playlist.cover_image_path}
+                        src={
+                          playlist.cover_image?.url || playlist.cover_image_path
+                        }
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                         alt=""
                       />
@@ -138,7 +176,9 @@ const LibraryPage = () => {
         <section>
           <div className="flex items-center gap-3 mb-10 px-2">
             <div className="h-4 w-1 bg-slate-200 dark:bg-white/10 rounded-full" />
-            <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">Full Releases</h3>
+            <h3 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">
+              Full Releases
+            </h3>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -153,7 +193,11 @@ const LibraryPage = () => {
               >
                 <div className="relative w-16 h-16 shrink-0 rounded-lg overflow-hidden border border-slate-100 dark:border-white/5">
                   <img
-                    src={album.images?.[1]?.url || album.images?.[0]?.url || "/default_cover.png"}
+                    src={
+                      album.images?.[1]?.url ||
+                      album.images?.[0]?.url ||
+                      "/default_cover.png"
+                    }
                     className="w-full h-full object-cover grayscale-[30%] group-hover:grayscale-0 transition-all"
                     alt=""
                   />
@@ -163,10 +207,14 @@ const LibraryPage = () => {
                     {album.title}
                   </h3>
                   <p className="text-[9px] font-black uppercase tracking-widest text-text-muted mt-1">
-                    {new Date(album.release_date).getFullYear()} • {album.total_tracks} Tracks
+                    {new Date(album.release_date).getFullYear()} •{" "}
+                    {album.total_tracks} Tracks
                   </p>
                 </div>
-                <ChevronRight size={16} className="text-text-muted opacity-0 group-hover:opacity-100 transition-all mr-2" />
+                <ChevronRight
+                  size={16}
+                  className="text-text-muted opacity-0 group-hover:opacity-100 transition-all mr-2"
+                />
               </motion.div>
             ))}
           </div>

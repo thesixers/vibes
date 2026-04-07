@@ -3,11 +3,13 @@ import ReactDOM from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../data/db";
 import { useSync } from "../context/SyncContext";
+import { useToast } from "../context/ToastContext";
 import PlaylistForm from "./PlaylistForm";
 import { Check, Music, X, Plus, ListMusic } from "lucide-react";
 
 export default function AddtoPlayList({ songToAction, setSongToAction }) {
   const { setShowPlaylistForm, showPlaylistForm } = useSync();
+  const { showToast } = useToast();
   const allPlaylists = useLiveQuery(() => db.playlists.toArray()) || [];
 
   const handleTogglePlaylist = async (playlist) => {
@@ -20,8 +22,14 @@ export default function AddtoPlayList({ songToAction, setSongToAction }) {
         : [...currentSongs, songToAction];
 
       await db.playlists.update(playlist.id, { song_ids: newSongs });
+
+      if (!isIncluded) {
+        showToast(`Added to ${playlist.title}`, "success");
+      } else {
+        showToast(`Removed from ${playlist.title}`, "info");
+      }
     } catch (error) {
-      console.error("Failed to update playlist:", error);
+      showToast("Failed to update playlist", "error");
     }
   };
 
