@@ -58,6 +58,7 @@ type Track struct {
 	Path     string   `json:"path"`
 	Filename string   `json:"filename"`
 	Duration float64  `json:"duration"`
+	HasCover bool     `json:"has_cover"`
 	Query    string   `json:"query"`
 }
 
@@ -91,27 +92,33 @@ func (a *App) LoadMusicLibrary() ([]Track, error) {
 	}
 
 	musicPath := filepath.Join(homeDir, "Music")
-	entries, err := os.ReadDir(musicPath)
-	if err != nil {
+	if _, err := os.Stat(musicPath); os.IsNotExist(err) {
 		return []Track{}, nil
 	}
 
 	var audioFiles []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+	_ = filepath.WalkDir(musicPath, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d == nil {
+			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") && path != musicPath {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(d.Name()))
 		if supportedAudioExts[ext] {
-			audioFiles = append(audioFiles, filepath.Join(musicPath, entry.Name()))
+			audioFiles = append(audioFiles, path)
 		}
-	}
+		return nil
+	})
 
 	resultsChan := make(chan Track, len(audioFiles))
 	var wg sync.WaitGroup
 
 	// Worker pool for concurrent ID3 tag extraction
-	workerLimit := 8
+	workerLimit := 16
 	sem := make(chan struct{}, workerLimit)
 
 	for _, filePath := range audioFiles {
@@ -149,6 +156,7 @@ func parseAudioTrack(fullPath string) Track {
 		Album:    "Unknown Album",
 		Artists:  []string{},
 		Duration: 0,
+		HasCover: false,
 	}
 
 	f, err := os.Open(fullPath)
@@ -169,6 +177,9 @@ func parseAudioTrack(fullPath string) Track {
 		}
 		if m.Album() != "" {
 			track.Album = m.Album()
+		}
+		if m.Picture() != nil && len(m.Picture().Data) > 0 {
+			track.HasCover = true
 		}
 	}
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dhowden/tag"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -20,6 +21,44 @@ var assets embed.FS
 func mediaHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
+
+		// Stream embedded cover artwork from audio file ID3 tag
+		if path == "/cover" || path == "/cover/" {
+			filePath := r.URL.Query().Get("path")
+			if filePath == "" {
+				http.NotFound(w, r)
+				return
+			}
+			decoded, err := url.QueryUnescape(filePath)
+			if err == nil {
+				filePath = decoded
+			}
+			filePath = filepath.Clean(filePath)
+			if !strings.HasPrefix(filePath, "/") {
+				filePath = "/" + filePath
+			}
+
+			f, err := os.Open(filePath)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			defer f.Close()
+
+			m, err := tag.ReadFrom(f)
+			if err != nil || m == nil || m.Picture() == nil {
+				http.NotFound(w, r)
+				return
+			}
+
+			pic := m.Picture()
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Content-Type", pic.MIMEType)
+			w.Header().Set("Cache-Control", "public, max-age=604800")
+			w.Write(pic.Data)
+			return
+		}
+
 		if strings.HasPrefix(path, "/media/") || strings.HasPrefix(path, "/media") {
 			relPath := strings.TrimPrefix(path, "/media")
 			decoded, err := url.PathUnescape(relPath)

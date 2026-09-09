@@ -8,6 +8,7 @@ export namespace main {
 	    path: string;
 	    filename: string;
 	    duration: number;
+	    has_cover: boolean;
 	    query: string;
 	
 	    static createFrom(source: any = {}) {
@@ -23,6 +24,7 @@ export namespace main {
 	        this.path = source["path"];
 	        this.filename = source["filename"];
 	        this.duration = source["duration"];
+	        this.has_cover = source["has_cover"];
 	        this.query = source["query"];
 	    }
 	}
