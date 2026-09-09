@@ -4,7 +4,6 @@ import React, {
   useEffect,
   useRef,
   useState,
-  useCallback,
 } from "react";
 
 const PlayerContext = createContext(null);
@@ -27,7 +26,6 @@ export const PlayerProvider = ({ children }) => {
   const [volume, setVolume] = useState(70);
   const [isShuffling, setIsShuffling] = useState(false);
   const [isRepeating, setIsRepeating] = useState(false);
-  // const shuffleMountRef = useRef(false);
 
   // -------------------------
   // Local Storage Helpers

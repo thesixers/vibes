@@ -4,11 +4,10 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../data/db";
 import { useSync } from "../context/SyncContext";
 import { useToast } from "../context/ToastContext";
-import PlaylistForm from "./PlaylistForm";
 import { Check, Music, X, Plus, ListMusic } from "lucide-react";
 
 export default function AddtoPlayList({ songToAction, setSongToAction }) {
-  const { setShowPlaylistForm, showPlaylistForm } = useSync();
+  const { setShowPlaylistForm } = useSync();
   const { showToast } = useToast();
   const allPlaylists = useLiveQuery(() => db.playlists.toArray()) || [];
 
@@ -36,14 +35,11 @@ export default function AddtoPlayList({ songToAction, setSongToAction }) {
   if (!songToAction) return;
 
   return ReactDOM.createPortal(
-    <>
-      {showPlaylistForm && <PlaylistForm />}
-
-      {/* BACKDROP */}
-      <div
-        className="fixed inset-0 z-[110] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-        onClick={() => setSongToAction(null)}
-      >
+    /* BACKDROP */
+    <div
+      className="fixed inset-0 z-[110] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={() => setSongToAction(null)}
+    >
         {/* MODAL CARD */}
         <div
           className="bg-surface border border-slate-200 dark:border-white/10 w-full max-w-sm rounded-[2rem] overflow-hidden shadow-2xl"
@@ -137,8 +133,7 @@ export default function AddtoPlayList({ songToAction, setSongToAction }) {
             </button>
           </div>
         </div>
-      </div>
-    </>,
+      </div>,
     document.body,
   );
 }

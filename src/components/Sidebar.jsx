@@ -23,7 +23,7 @@ const Sidebar = () => {
   const navigate = useNavigate();
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [playlistDeleteID, setPlaylistDeleteID] = useState(null);
-  const { handleSync, isSyncing } = useSync();
+  const { handleSync, syncing } = useSync();
 
   const userPlaylists = useLiveQuery(() => db.playlists.toArray()) || [];
 
@@ -118,7 +118,7 @@ const Sidebar = () => {
           }`}
         >
           <motion.div
-            animate={isSyncing ? { rotate: 360 } : {}}
+            animate={syncing ? { rotate: 360 } : {}}
             transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
             className="text-orange-400"
           >

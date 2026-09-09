@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks'; 
-import { Search as SearchIcon, X, Play, Mic2, Disc, ListMusic, Music, TrendingUp, ChevronRight } from 'lucide-react';
+import { Search as SearchIcon, X, Play, ChevronRight } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import { db } from '../data/db';
 import { formatDuration } from '../data/utils';
@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 const SearchPage = () => {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
-  const { playTrack, currentTrack, isPlaying } = usePlayer();
+  const { playTrack } = usePlayer();
 
   const results = useLiveQuery(async () => {
     if (!query.trim()) return null;

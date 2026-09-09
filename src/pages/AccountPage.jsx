@@ -1,6 +1,6 @@
 import React from "react";
 import { mockUser } from "../data/mockData";
-import { Settings, LogOut, Shield, User } from "lucide-react";
+import { Settings, LogOut, Shield } from "lucide-react";
 
 const AccountPage = () => {
   return (

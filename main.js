@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol } from "electron";
+import { app, BrowserWindow, ipcMain, protocol, net } from "electron";
 import path from "path";
 import { fileURLToPath } from "url";
 import fs from "fs";
@@ -82,8 +82,6 @@ ipcMain.handle("load-music-library", async () => {
       .replace(/\:/g, "");
 
     tracks.push(track);
-    // console.log(track);
-    // console.log("================================== " + files.indexOf(file));
   }
 
   return tracks;
@@ -121,7 +119,6 @@ const junks = [
   "feat.",
   "feat",
   "ft",
-  "feat.",
   "prod.",
   "via:",
   "prod:",
@@ -161,14 +158,6 @@ app.whenReady().then(() => {
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      // Define how 'media://' works
-      protocol.handle("media", (request) => {
-        // Convert "media://path/to/song.mp3" -> "file:///path/to/song.mp3"
-        const url = request.url.replace("media://", "");
-
-        // Decode URI (fixes spaces like "Feeling%20The%20Nigga")
-        return net.fetch("file://" + decodeURIComponent(url));
-      });
       createWindow();
     }
   });

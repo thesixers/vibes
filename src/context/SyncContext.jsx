@@ -3,7 +3,7 @@ import { db } from "../data/db.ts";
 import { addFullSong } from "../data/db_utils.ts";
 import stringSimilarity from "string-similarity";
 import useOnlineStatus from "../hooks/useOnlineStatus.jsx";
-import { localUrl, remoteUrl } from "../data/utils.js";
+import { remoteUrl } from "../data/utils.js";
 import { useToast } from "./ToastContext";
 
 const SyncContext = createContext();

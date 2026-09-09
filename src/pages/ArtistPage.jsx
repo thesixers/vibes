@@ -3,12 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { 
   ArrowLeft, 
-  Play, 
-  Pause, 
-  Disc, 
   Mic2, 
-  Clock, 
-  Music, 
   ExternalLink,
   ChevronRight
 } from "lucide-react";
@@ -21,7 +16,7 @@ import { motion } from "framer-motion";
 const ArtistPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { playPlaylist, currentTrack, isPlaying, togglePlay } = usePlayer();
+  const { playPlaylist, currentTrack, isPlaying } = usePlayer();
 
   const artistData = useLiveQuery(async () => {
     if (!id) return null;

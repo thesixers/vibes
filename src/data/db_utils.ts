@@ -1,5 +1,4 @@
-// services/addSong.ts
-import { db, Song } from "./db";
+import { db } from "./db";
 
 export async function addFullSong(track: any) {
   return await db.transaction(

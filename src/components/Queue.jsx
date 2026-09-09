@@ -1,6 +1,6 @@
 import React from 'react';
 import { usePlayer } from '../context/PlayerContext';
-import { Play, Pause, X, Music } from 'lucide-react';
+import { X, Music } from 'lucide-react';
 import { formatDuration } from '../data/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 

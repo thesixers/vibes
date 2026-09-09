@@ -17,7 +17,7 @@ import { usePlayer } from "../context/PlayerContext";
 import Queue from "./Queue";
 import { formatDuration } from "../data/utils";
 import AddtoPlayList from "./AddtoPlayList";
-import { motion, AnimatePresence } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 
 const Player = () => {
   const {
