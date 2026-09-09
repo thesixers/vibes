@@ -1,11 +1,11 @@
 import React from "react";
 import { Minus, Square, X } from "lucide-react";
+import { MinimizeWindow, MaximizeWindow, CloseWindow } from "../../wailsjs/go/main/App";
 
 const TitleBar = () => {
-  // Logic remains the same, styling is updated
-  const handleMinimize = () => window.vibesApp?.minimizeWindow();
-  const handleMaximize = () => window.vibesApp?.maximizeWindow();
-  const handleClose = () => window.vibesApp?.closeWindow();
+  const handleMinimize = () => MinimizeWindow();
+  const handleMaximize = () => MaximizeWindow();
+  const handleClose = () => CloseWindow();
 
   return (
     <div className="drag-region w-full h-10 flex items-center justify-between px-3 select-none z-50 transition-colors duration-300">

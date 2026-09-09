@@ -70,13 +70,28 @@ export const PlayerProvider = ({ children }) => {
   // -------------------------
   // Core Audio Functions
   // -------------------------
+  const getMediaUrl = (path) => {
+    if (!path) return "";
+    if (path.startsWith("file://")) {
+      return "/media" + path.replace("file://", "");
+    }
+    if (path.startsWith("/media/")) {
+      return path;
+    }
+    if (path.startsWith("/")) {
+      return "/media" + path;
+    }
+    return path;
+  };
+
+
   const loadAndPlay = (track) => {
     if (!track) return;
 
     setCurrentTrack(track);
     updatePlayerState("currentTrack", track);
 
-    audioRef.current.src = track.file_path;
+    audioRef.current.src = getMediaUrl(track.file_path);
     audioRef.current.play();
     setIsPlaying(true);
   };
@@ -234,7 +249,7 @@ export const PlayerProvider = ({ children }) => {
     const track = saved.queue?.[saved.currentIndex];
     if (track) {
       setCurrentTrack(track);
-      audioRef.current.src = track.file_path;
+      audioRef.current.src = getMediaUrl(track.file_path);
       audioRef.current.currentTime = saved.currentTrackDuration || 0;
     }
   }, []);

@@ -62,8 +62,14 @@
            active:scale-95;
   }
   
-  .drag-region { -webkit-app-region: drag; }
-  .no-drag { -webkit-app-region: no-drag; }
+  .drag-region {
+    -webkit-app-region: drag;
+    --wails-draggable: drag;
+  }
+  .no-drag {
+    -webkit-app-region: no-drag;
+    --wails-draggable: none;
+  }
 }
 
 /* Scrollbars */

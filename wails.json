@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "vibes",
+  "outputfilename": "vibes",
+  "frontend:dir": "frontend",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "NA.",
+    "email": "the.sixers.com@gmail.com"
+  },
+  "info": {
+    "companyName": "GeNeSix",
+    "productName": "Vibes",
+    "productVersion": "2.1.2",
+    "copyright": "Copyright 2026",
+    "comments": "Cross-platform music player with local file management and smart metadata fetching."
+  }
+}

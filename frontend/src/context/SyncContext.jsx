@@ -5,6 +5,7 @@ import stringSimilarity from "string-similarity";
 import useOnlineStatus from "../hooks/useOnlineStatus.jsx";
 import { remoteUrl } from "../data/utils.js";
 import { useToast } from "./ToastContext";
+import { LoadMusicLibrary, GetTrackBuffer } from "../../wailsjs/go/main/App";
 
 const SyncContext = createContext();
 
@@ -30,7 +31,7 @@ export const SyncProvider = ({ children }) => {
     // Use a Set for O(1) lookups
     const existingPaths = new Set([...songPaths, ...historyPaths]);
 
-    const tracks = await window.vibesApp.loadMusicLibrary();
+    const tracks = await LoadMusicLibrary();
 
     for (const track of tracks) {
       // skip already indexed songs
@@ -196,7 +197,7 @@ export const SyncProvider = ({ children }) => {
       if (!isBackedUp.ok) throw new Error("something happened");
 
       const { buffer, contentType, fileName } =
-        await window.vibesApp.getTrackBuffer(track.file_path);
+        await GetTrackBuffer(track.file_path);
 
       if (!buffer) {
         showToast(
@@ -206,7 +207,18 @@ export const SyncProvider = ({ children }) => {
         return;
       }
 
-      const blob = new Blob([buffer], { type: contentType });
+      let rawBuffer = buffer;
+      if (typeof buffer === "string") {
+        const binaryStr = atob(buffer);
+        const len = binaryStr.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryStr.charCodeAt(i);
+        }
+        rawBuffer = bytes.buffer;
+      }
+
+      const blob = new Blob([rawBuffer], { type: contentType });
       const formData = new FormData();
       formData.append("file", blob, fileName);
       formData.append(
