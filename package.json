@@ -3,8 +3,8 @@
   "version": "2.1.2",
   "description": "Cross-platform lightweight music player with local file management and smart Spotify metadata matching powered by Wails v2 and Go.",
   "scripts": {
-    "dev": "wails dev -tags webkit2_41",
-    "build": "wails build -tags webkit2_41",
+    "dev": "PATH=\"$HOME/go/bin:$HOME/.local/bin:$PATH\" wails dev -tags webkit2_41",
+    "build": "PATH=\"$HOME/go/bin:$HOME/.local/bin:$PATH\" wails build -tags webkit2_41",
     "build:frontend": "npm --prefix frontend run build"
   },
   "keywords": [
