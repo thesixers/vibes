@@ -118,8 +118,8 @@ const Sidebar = () => {
           }`}
         >
           <motion.div
-            animate={syncing ? { rotate: 360 } : {}}
-            transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
+            animate={syncing ? { rotate: 360 } : { rotate: 0 }}
+            transition={syncing ? { repeat: Infinity, duration: 1.2, ease: "linear" } : { duration: 0.3 }}
             className="text-orange-400"
           >
             <RotateCcw size={22} />

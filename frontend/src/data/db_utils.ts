@@ -23,19 +23,33 @@ export async function addLocalSongs(tracks: any[]) {
       const newSongs: Song[] = [];
 
       for (const track of tracks) {
-        if (!track.path || existingPaths.has(track.path)) continue;
+        if (!track.path) continue;
 
         const artistName = track.artist?.trim() || "Unknown Artist";
         const albumTitle = track.album?.trim() || "Local Music";
         const songTitle = track.title?.trim() || track.filename?.trim() || "Untitled Track";
 
-        // Stripping /media for the /cover endpoint
+        // Stripping /media for the local cover endpoint
         const rawFsPath = track.path.replace(/^\/media/, "");
         const coverUrl = track.has_cover
-          ? `/cover?path=${encodeURIComponent(rawFsPath)}`
+          ? `http://127.0.0.1:38900/cover?path=${encodeURIComponent(rawFsPath)}`
           : "/assets/icon.png";
 
-        const images: Image[] = [{ url: coverUrl, width: 300, height: 300 }];
+        // Provide 3 sizes so components reading images[0], [1], or [2] always succeed
+        const images: Image[] = [
+          { url: coverUrl, width: 640, height: 640 },
+          { url: coverUrl, width: 300, height: 300 },
+          { url: coverUrl, width: 64, height: 64 },
+        ];
+
+        // If song already exists in Dexie, update its images to ensure all 3 sizes and the local cover server are active
+        if (existingPaths.has(track.path)) {
+          const existingSong = existingSongs.find((s) => s.file_path === track.path);
+          if (existingSong && (!existingSong.images || existingSong.images.length < 3 || existingSong.images[0]?.url?.startsWith("/cover"))) {
+            await db.songs.update(existingSong.id, { images });
+          }
+          continue;
+        }
 
         // Find or create Artist
         const artistKey = artistName.toLowerCase().trim();
@@ -53,6 +67,9 @@ export async function addLocalSongs(tracks: any[]) {
           await db.artists.add(newArtist);
         } else {
           artistId = artist.id;
+          if (!artist.images || artist.images.length < 3 || artist.images[0]?.url?.startsWith("/cover")) {
+            await db.artists.update(artistId, { images });
+          }
         }
 
         // Find or create Album
@@ -74,7 +91,10 @@ export async function addLocalSongs(tracks: any[]) {
         } else {
           albumId = album.id;
           album.total_tracks = (album.total_tracks || 1) + 1;
-          await db.albums.update(albumId, { total_tracks: album.total_tracks });
+          await db.albums.update(albumId, {
+            total_tracks: album.total_tracks,
+            ...(album.images?.length < 3 || album.images[0]?.url?.startsWith("/cover") ? { images } : {}),
+          });
         }
 
         // Create Song

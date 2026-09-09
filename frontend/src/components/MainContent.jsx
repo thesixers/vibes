@@ -176,7 +176,7 @@ const MainContent = () => {
                 }`}
               >
                 <div className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl overflow-hidden bg-slate-50 dark:bg-white/5 shrink-0 border border-slate-200 dark:border-white/10 relative">
-                  <img src={item.images?.[1]?.url || item.album?.images?.[1]?.url} className="w-full h-full object-cover" alt="" />
+                  <img src={item.images?.[1]?.url || item.images?.[0]?.url || item.album?.images?.[1]?.url || item.album?.images?.[0]?.url || "/assets/icon.png"} className="w-full h-full object-cover" alt="" />
                   {isCurrent && isPlaying && (
                     <div className="absolute inset-0 bg-primary/30 flex items-center justify-center backdrop-blur-[1px]">
                       <div className="w-1 h-2 sm:h-3 bg-white mx-[0.5px] animate-bounce" />

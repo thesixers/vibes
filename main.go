@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -89,7 +90,84 @@ func mediaHandler() http.Handler {
 	})
 }
 
+const MediaServerPort = 38900
+
+func startLocalMediaServer() {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/cover", func(w http.ResponseWriter, r *http.Request) {
+		filePath := r.URL.Query().Get("path")
+		if filePath == "" {
+			http.NotFound(w, r)
+			return
+		}
+		decoded, err := url.QueryUnescape(filePath)
+		if err == nil {
+			filePath = decoded
+		}
+		filePath = filepath.Clean(filePath)
+		if !strings.HasPrefix(filePath, "/") {
+			filePath = "/" + filePath
+		}
+
+		f, err := os.Open(filePath)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+
+		m, err := tag.ReadFrom(f)
+		if err != nil || m == nil || m.Picture() == nil {
+			http.NotFound(w, r)
+			return
+		}
+
+		pic := m.Picture()
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "*")
+		w.Header().Set("Content-Type", pic.MIMEType)
+		w.Header().Set("Cache-Control", "public, max-age=604800")
+		w.Write(pic.Data)
+	})
+
+	mux.HandleFunc("/media", func(w http.ResponseWriter, r *http.Request) {
+		filePath := r.URL.Query().Get("path")
+		if filePath == "" {
+			path := r.URL.Path
+			filePath = strings.TrimPrefix(path, "/media")
+		}
+		decoded, err := url.QueryUnescape(filePath)
+		if err == nil {
+			filePath = decoded
+		}
+		filePath = filepath.Clean(filePath)
+		if !strings.HasPrefix(filePath, "/") {
+			filePath = "/" + filePath
+		}
+
+		info, err := os.Stat(filePath)
+		if err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "*")
+		http.ServeFile(w, r, filePath)
+	})
+
+	server := &http.Server{
+		Addr:    fmt.Sprintf("127.0.0.1:%d", MediaServerPort),
+		Handler: mux,
+	}
+
+	_ = server.ListenAndServe()
+}
+
 func main() {
+	go startLocalMediaServer()
+
 	app := NewApp()
 
 	err := wails.Run(&options.App{

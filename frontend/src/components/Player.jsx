@@ -49,9 +49,16 @@ const Player = () => {
   if (!currentTrack) return null;
 
   const bgImage =
-    currentTrack.images?.[0]?.url || currentTrack.album?.images?.[0]?.url;
+    currentTrack.images?.[0]?.url ||
+    currentTrack.album?.images?.[0]?.url ||
+    "/assets/icon.png";
   const smallImage =
-    currentTrack.images?.[2]?.url || currentTrack.album?.images?.[1]?.url;
+    currentTrack.images?.[2]?.url ||
+    currentTrack.images?.[1]?.url ||
+    currentTrack.images?.[0]?.url ||
+    currentTrack.album?.images?.[1]?.url ||
+    currentTrack.album?.images?.[0]?.url ||
+    "/assets/icon.png";
 
   return (
     <>

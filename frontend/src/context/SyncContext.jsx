@@ -249,8 +249,12 @@ export const SyncProvider = ({ children }) => {
   }, [backUpIdList, isOnline]);
 
   const clearSyncCache = async () => {
+    await db.songs.clear();
+    await db.albums.clear();
+    await db.artists.clear();
     await db.sync_history.clear();
-    showToast("Sync cache cleared", "success");
+    showToast("Library cleared. Re-syncing fresh data...", "success");
+    await handleSync();
   };
 
   const value = {

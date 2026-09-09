@@ -70,20 +70,21 @@ export const PlayerProvider = ({ children }) => {
   // -------------------------
   // Core Audio Functions
   // -------------------------
+  const MEDIA_PORT = 38900;
+
   const getMediaUrl = (path) => {
     if (!path) return "";
-    if (path.startsWith("file://")) {
-      return "/media" + path.replace("file://", "");
-    }
-    if (path.startsWith("/media/")) {
+    if (path.startsWith("http://") || path.startsWith("https://")) {
       return path;
     }
-    if (path.startsWith("/")) {
-      return "/media" + path;
+    let clean = path;
+    if (clean.startsWith("/media/")) {
+      clean = clean.replace(/^\/media/, "");
+    } else if (clean.startsWith("file://")) {
+      clean = clean.replace(/^file:\/\//, "");
     }
-    return path;
+    return `http://127.0.0.1:${MEDIA_PORT}/media?path=${encodeURIComponent(clean)}`;
   };
-
 
   const loadAndPlay = (track) => {
     if (!track) return;
@@ -91,8 +92,11 @@ export const PlayerProvider = ({ children }) => {
     setCurrentTrack(track);
     updatePlayerState("currentTrack", track);
 
-    audioRef.current.src = getMediaUrl(track.file_path);
-    audioRef.current.play();
+    const url = getMediaUrl(track.file_path);
+    audioRef.current.src = url;
+    audioRef.current.play().catch((err) => {
+      console.warn("Audio play failed:", err);
+    });
     setIsPlaying(true);
   };
 
@@ -102,7 +106,9 @@ export const PlayerProvider = ({ children }) => {
     if (!audio.src) return;
 
     if (audio.paused) {
-      audio.play();
+      audio.play().catch((err) => {
+        console.warn("Audio play toggle failed:", err);
+      });
       setIsPlaying(true);
     } else {
       audio.pause();
