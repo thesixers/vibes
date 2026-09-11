@@ -1,7 +1,12 @@
 import { db, Song, Album, Artist, Image } from "./db";
 
-export async function addLocalSongs(tracks: any[]) {
-  if (!tracks || tracks.length === 0) return;
+/**
+ * Persist a single track that has been verified against the cloud (Spotify).
+ * Merges the Spotify metadata (album, artists, artwork) with the local file path.
+ * Skips silently if the file_path is already in the DB.
+ */
+export async function addMatchedSong(localTrack: any, spotifyTrack: any) {
+  if (!localTrack?.path || !spotifyTrack) return;
 
   return await db.transaction(
     "rw",
@@ -9,123 +14,125 @@ export async function addLocalSongs(tracks: any[]) {
     db.albums,
     db.songs,
     async () => {
-      const existingSongs = await db.songs.toArray();
-      const existingPaths = new Set(existingSongs.map((s) => s.file_path));
+      // Skip if already stored
+      const existing = await db.songs
+        .where("file_path")
+        .equals(localTrack.path)
+        .first();
+      if (existing) return;
 
-      const existingArtists = await db.artists.toArray();
-      const artistsByName = new Map<string, Artist>();
-      existingArtists.forEach((a) => artistsByName.set(a.name.toLowerCase().trim(), a));
+      // ─────────────────────────────────────────────────────────────────────────
+      // The server returns:
+      //
+      //  Live Spotify fetch (fetchSongMetadata):
+      //  {
+      //   id, name, duration_ms, popularity, track_number, release_date,
+      //   artists: [{id, name, images, genres}],
+      //   album: { id, name, total_tracks, release_date, type, images, artists: [{ name: a.name, id: a.id }] }
+      // }
 
-      const existingAlbums = await db.albums.toArray();
-      const albumsByTitle = new Map<string, Album>();
-      existingAlbums.forEach((a) => albumsByTitle.set(a.title.toLowerCase().trim(), a));
+      // Song name — always from server
+      const {
+        id: songId,
+        name: songName,
+        duration_ms,
+        explicit,
+        popularity,
+        track_number,
+        disc_number,
+        release_date,
+        artists,
+        album,
+      } = spotifyTrack;
 
-      const newSongs: Song[] = [];
+      // Images — server album images or track images
+      const albumImages: Image[] =
+        Array.isArray(album?.images) && album.images.length > 0
+          ? album.images
+          : [];
 
-      for (const track of tracks) {
-        if (!track.path) continue;
+      // ── Album ────────────────────────────────────────────────────────────────
+      const existingAlbum = await db.albums.get(album.id);
 
-        const artistName = track.artist?.trim() || "Unknown Artist";
-        const albumTitle = track.album?.trim() || "Local Music";
-        const songTitle = track.title?.trim() || track.filename?.trim() || "Untitled Track";
+      if (!existingAlbum) {
+        await db.albums.add({
+          id: album?.id,
+          title: album?.name,
+          release_date: album?.release_date,
+          total_tracks: album?.total_tracks || 1,
+          images: albumImages,
+          type: album?.type,
+        });
+      }
 
-        // Stripping /media for the local cover endpoint
-        const rawFsPath = track.path.replace(/^\/media/, "");
-        const coverUrl = track.has_cover
-          ? `http://127.0.0.1:38900/cover?path=${encodeURIComponent(rawFsPath)}`
-          : "/assets/icon.png";
+      // ── Artists ──────────────────────────────────────────────────────────────
+      // Combine track artists and album artists from server response
+      const allArtists = [
+        ...(Array.isArray(artists) ? artists : []),
+        ...(Array.isArray(album?.artists) ? album.artists : []),
+      ];
 
-        // Provide 3 sizes so components reading images[0], [1], or [2] always succeed
-        const images: Image[] = [
-          { url: coverUrl, width: 640, height: 640 },
-          { url: coverUrl, width: 300, height: 300 },
-          { url: coverUrl, width: 64, height: 64 },
-        ];
+      const artistIds: string[] = [];
+      const seenArtistIds = new Set<string>();
 
-        // If song already exists in Dexie, update its images to ensure all 3 sizes and the local cover server are active
-        if (existingPaths.has(track.path)) {
-          const existingSong = existingSongs.find((s) => s.file_path === track.path);
-          if (existingSong && (!existingSong.images || existingSong.images.length < 3 || existingSong.images[0]?.url?.startsWith("/cover"))) {
-            await db.songs.update(existingSong.id, { images });
-          }
-          continue;
-        }
+      for (const art of allArtists) {
+        const artId = String(art.id) ?? "";
 
-        // Find or create Artist
-        const artistKey = artistName.toLowerCase().trim();
-        let artist = artistsByName.get(artistKey);
-        let artistId: string;
-        if (!artist) {
-          artistId = "local_art_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-          const newArtist: Artist = {
-            id: artistId,
-            name: artistName,
-            genres: ["Local"],
-            images,
-          };
-          artistsByName.set(artistKey, newArtist);
-          await db.artists.add(newArtist);
-        } else {
-          artistId = artist.id;
-          if (!artist.images || artist.images.length < 3 || artist.images[0]?.url?.startsWith("/cover")) {
-            await db.artists.update(artistId, { images });
-          }
-        }
+        if (!artId) continue;
 
-        // Find or create Album
-        const albumKey = (albumTitle + " - " + artistName).toLowerCase().trim();
-        let album = albumsByTitle.get(albumKey);
-        let albumId: string;
-        if (!album) {
-          albumId = "local_alb_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-          const newAlbum: Album = {
-            id: albumId,
-            title: albumTitle,
-            release_date: new Date().getFullYear().toString(),
-            total_tracks: 1,
-            images,
-            type: "album",
-          };
-          albumsByTitle.set(albumKey, newAlbum);
-          await db.albums.add(newAlbum);
-        } else {
-          albumId = album.id;
-          album.total_tracks = (album.total_tracks || 1) + 1;
-          await db.albums.update(albumId, {
-            total_tracks: album.total_tracks,
-            ...(album.images?.length < 3 || album.images[0]?.url?.startsWith("/cover") ? { images } : {}),
+        if (seenArtistIds.has(artId)) continue;
+
+        seenArtistIds.add(artId);
+
+        let existingArtist = await db.artists.get(artId);
+
+        if (!existingArtist) {
+          await db.artists.add({
+            id: artId,
+            name: art.name,
+            genres: Array.isArray(art.genres) ? art.genres : [],
+            images:
+              Array.isArray(art.images) && art.images.length > 0
+                ? art.images
+                : [],
           });
         }
 
-        // Create Song
-        const songId = "local_sng_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-        newSongs.push({
-          id: songId,
-          title: songTitle,
-          file_path: track.path,
-          duration: track.duration ? Math.round(track.duration * 1000) : 0,
-          release_date: new Date().getFullYear().toString(),
-          track_number: 1,
-          album_id: albumId,
-          artist_ids: [artistId],
-          images,
-          is_spotify: false,
-          popularity: 50,
-          is_liked: false,
-          is_backed_up: false,
-        });
-
-        existingPaths.add(track.path);
+        // Only track artists belong to song.artist_ids
+        if (
+          Array.isArray(spotifyTrack.artists) &&
+          spotifyTrack.artists.some((a: any) => String(a.id) === artId)
+        ) {
+          artistIds.push(artId);
+        }
       }
 
-      if (newSongs.length > 0) {
-        await db.songs.bulkAdd(newSongs);
-      }
+      // ── Song ─────────────────────────────────────────────────────────────────
+      const song: Song = {
+        id: songId,
+        title: songName,
+        file_path: localTrack.path,
+        duration: duration_ms ?? Math.round((localTrack.duration ?? 0) * 1000),
+        release_date: release_date ?? album.release_date,
+        track_number: track_number ?? 1,
+        album_id: album.id,
+        artist_ids: artistIds, // ← server artist IDs
+        images: albumImages,
+        is_spotify: true,
+        popularity: popularity ?? 50,
+        is_liked: false,
+        is_backed_up: false,
+      };
+
+      await db.songs.add(song);
     }
   );
 }
 
-export async function updateSongWithSpotify(filePath: string, spotifyTrack: any) {
+export async function updateSongWithSpotify(
+  filePath: string,
+  spotifyTrack: any
+) {
   return await db.transaction(
     "rw",
     db.artists,
@@ -136,38 +143,49 @@ export async function updateSongWithSpotify(filePath: string, spotifyTrack: any)
       if (!song) return;
 
       // 1. Add/Find Album
-      let albumId = spotifyTrack.album?.id;
-      if (albumId) {
+      let albumId = spotifyTrack.album?.id || song?.album_id;
+
+      const albumTitle = spotifyTrack.album?.name || "";
+
+      if (albumId && albumTitle) {
         const existingAlbum = await db.albums.get(albumId);
+
         if (!existingAlbum) {
           await db.albums.add({
             id: albumId,
-            title: spotifyTrack.album.name,
-            release_date: spotifyTrack.album.release_date || "",
-            total_tracks: spotifyTrack.album.total_tracks || 1,
-            images: spotifyTrack.album.images || [],
-            type: spotifyTrack.album.type || "album",
+            title: albumTitle,
+            release_date:
+              spotifyTrack.album?.release_date ||
+              spotifyTrack.release_date ||
+              "",
+            total_tracks: Number(spotifyTrack.album?.total_tracks) || 1,
+            images: spotifyTrack.album?.images || spotifyTrack.images || [],
+            type: spotifyTrack.album?.type || "album",
           });
         }
-      } else {
-        albumId = song.album_id;
       }
 
       // 2. Add/Find Artists
       const artistIds: string[] = [];
+
       if (spotifyTrack.artists && Array.isArray(spotifyTrack.artists)) {
         for (const art of spotifyTrack.artists) {
-          if (!art.id) continue;
-          let a = await db.artists.get(art.id);
-          if (!a) {
+          const artId = art.id ?? "";
+
+          if (!artId) continue;
+
+          let artistExists = await db.artists.get(artId);
+
+          if (!artistExists) {
             await db.artists.add({
-              id: art.id,
+              id: artId,
               name: art.name,
               genres: art.genres || [],
               images: art.images || [],
             });
           }
-          artistIds.push(art.id);
+
+          artistIds.push(artId);
         }
       }
 
@@ -179,7 +197,9 @@ export async function updateSongWithSpotify(filePath: string, spotifyTrack: any)
         track_number: spotifyTrack.track_number || song.track_number,
         album_id: albumId,
         artist_ids: artistIds.length > 0 ? artistIds : song.artist_ids,
-        images: spotifyTrack.album?.images?.length ? spotifyTrack.album.images : song.images,
+        images: spotifyTrack.album?.images?.length
+          ? spotifyTrack.album.images
+          : song.images,
         is_spotify: true,
         popularity: spotifyTrack.popularity ?? song.popularity,
       });

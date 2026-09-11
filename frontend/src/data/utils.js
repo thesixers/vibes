@@ -15,4 +15,5 @@ export function formatDuration(ms) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
-export const remoteUrl = "https://vibesapi.hkai.site";
+// export const remoteUrl = "https://vibesapi.hkai.site";
+export const remoteUrl = "http://127.0.0.1:5000";

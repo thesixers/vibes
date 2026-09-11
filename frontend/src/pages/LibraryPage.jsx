@@ -21,7 +21,7 @@ const LibraryPage = () => {
   const handleClearCache = () => {
     if (
       window.confirm(
-        "Are you sure you want to clear the internal sync cache? This will force the app to re-check all files against Spotify.",
+        "Are you sure you want to clear the internal sync cache? This will force the app to re-check all files against Spotify."
       )
     ) {
       clearSyncCache();
@@ -29,10 +29,21 @@ const LibraryPage = () => {
   };
 
   const data = useLiveQuery(async () => {
-    const ab = await db.albums.where("type").anyOf("album").toArray();
+    const abs = await db.albums.where("type").anyOf("album").toArray();
     const playlists = await db.playlists.toArray();
     const songCount = await db.songs.count();
-    const albums = ab.filter((a) => a.total_tracks > 1);
+    const albums = [];
+
+    for (const album of abs) {
+      const availableSongs = await db.songs
+        .where("album_id")
+        .equals(album.id)
+        .count();
+
+      albums.push({ ...album, availableSongs })
+    }
+
+    console.log(albums);
     return { albums, playlists, songCount };
   }) || { albums: [], playlists: [], songCount: 0 };
 
@@ -207,7 +218,7 @@ const LibraryPage = () => {
                   </h3>
                   <p className="text-[9px] font-black uppercase tracking-widest text-text-muted mt-1">
                     {new Date(album.release_date).getFullYear()} •{" "}
-                    {album.total_tracks} Tracks
+                    {album.availableSongs} of {album.total_tracks} Tracks
                   </p>
                 </div>
                 <ChevronRight

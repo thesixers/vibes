@@ -19,8 +19,12 @@ const MainContent = () => {
 
     const hydratedSongs = await Promise.all(
       recentSongs.map(async (s) => {
-        const artists = await db.artists.where('id').anyOf(s.artist_ids).toArray();
-        const album = await db.albums.get(s.album_id);
+        const idsToFind = [
+          ...(s.artist_ids || []),
+          ...(s.artist_ids || []).map((id) => (!isNaN(Number(id)) ? Number(id) : String(id))),
+        ];
+        const artists = await db.artists.where('id').anyOf(idsToFind).toArray();
+        const album = s.album_id ? await db.albums.get(s.album_id) : null;
         return { ...s, artists, album };
       })
     );

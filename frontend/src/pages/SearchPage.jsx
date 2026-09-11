@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 const SearchPage = () => {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
-  const { playTrack } = usePlayer();
+  const { playTrack, currentTrack } = usePlayer();
 
   const results = useLiveQuery(async () => {
     if (!query.trim()) return null;
@@ -25,7 +25,17 @@ const SearchPage = () => {
 
     const songs = await Promise.all(rawSongs.map(async (song) => {
       const album = await db.albums.get(song.album_id);
-      return { ...song, album };
+      const artists = (
+        await Promise.all(
+          (song.artist_ids || []).map(async (aId) => {
+            let a = await db.artists.get(aId);
+            if (!a && !isNaN(Number(aId))) a = await db.artists.get(Number(aId));
+            if (!a) a = await db.artists.filter((art) => String(art.id) === String(aId)).first();
+            return a;
+          })
+        )
+      ).filter(Boolean);
+      return { ...song, album, artists };
     }));
 
     return { artists, albums, playlists, songs };
@@ -88,14 +98,13 @@ const SearchPage = () => {
                    <h2 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">Tracks</h2>
                 </div>
                 <div className="space-y-1">
-                  {results.songs.map((song, i) => {
+                  {(results?.songs ?? []).map((song, i) => {
                      const isCurrent = currentTrack?.id === song.id;
                      return (
                         <div
                           key={song.id}
-                          onClick={async () => {
-                            const artists = await db.artists.bulkGet(song.artist_ids);
-                            playTrack({...song, artists});
+                          onClick={() => {
+                            playTrack(song);
                           }}
                           className={`group flex items-center gap-5 p-3 rounded-xl cursor-pointer transition-all border ${
                             isCurrent 
@@ -132,7 +141,7 @@ const SearchPage = () => {
                    <h2 className="text-xs font-black text-text-muted uppercase tracking-[0.2em]">Artists</h2>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                    {results.artists.map((artist, i) => (
+                    {(results?.artists ?? []).map((artist, i) => (
                       <motion.div 
                         key={artist.id}
                         whileHover={{ y: -4 }}
@@ -153,7 +162,7 @@ const SearchPage = () => {
                 <div className="h-px bg-slate-100 dark:bg-white/5 w-full" />
                 <h2 className="text-xs font-black text-text-muted uppercase tracking-[0.2em] px-2">Releases & Playlists</h2>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-6">
-                    {[...results.albums, ...results.playlists].map((item, i) => (
+                    {[...(results?.albums ?? []), ...(results?.playlists ?? [])].map((item, i) => (
                       <motion.div
                         key={item.id}
                         whileHover={{ y: -4 }}

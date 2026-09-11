@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef } from "react";
 import { db } from "../data/db.ts";
-import { addLocalSongs, updateSongWithSpotify } from "../data/db_utils.ts";
+import { addMatchedSong } from "../data/db_utils.ts";
 import stringSimilarity from "string-similarity";
 import useOnlineStatus from "../hooks/useOnlineStatus.jsx";
 import { remoteUrl } from "../data/utils.js";
@@ -17,90 +17,103 @@ export const SyncProvider = ({ children }) => {
   const isOnline = useOnlineStatus();
   const backUpMap = useRef(new Map());
 
-  // Function to sync local music library immediately, then enrich with Spotify metadata if online
   const handleSync = async () => {
+    if (!isOnline) {
+      showToast("You're offline — sync requires an internet connection.", "info");
+      return;
+    }
     setSyncing(true);
 
     try {
-      // 1. Instantly scan local audio files from the OS Music folder
+      // 1. Load already-indexed paths (songs) + previously-attempted paths (sync_history)
+      //    so we never re-query the server for tracks we've already resolved
+      const songPaths    = (await db.songs.toArray()).map((s) => s.file_path);
+      const historyPaths = (await db.sync_history.toArray()).map((s) => s.file_path);
+      const existingPaths = new Set([...songPaths, ...historyPaths]);
+
+      // 2. Scan local ~/Music via Go backend
       const tracks = await LoadMusicLibrary();
 
       if (!tracks || tracks.length === 0) {
         showToast("No music files found in ~/Music", "info");
-        setSyncing(false);
         return;
       }
 
-      // 2. Immediately ingest local tracks into Dexie so they appear on screen instantly!
-      await addLocalSongs(tracks);
-      showToast(`Synced ${tracks.length} tracks from ~/Music`, "success");
+      // 3. For each new track, try up to 4 query variants against the cloud server
+      //    Only tracks that pass the match scorer are written to IndexedDB
+      let matched = 0;
 
-      // 3. If offline, local sync is completely done
-      if (!isOnline) {
-        setSyncing(false);
-        return;
-      }
+      for (const track of tracks) {
+        if (!track?.path) continue;
 
-      // 4. Quick health check on remote Spotify metadata server (2s timeout)
-      let serverAvailable = false;
-      try {
-        const pingCtrl = new AbortController();
-        const pingTimer = setTimeout(() => pingCtrl.abort(), 2000);
-        const testRes = await fetch(`${remoteUrl}/api/tracks/metadata?title=test`, {
-          signal: pingCtrl.signal,
-        });
-        clearTimeout(pingTimer);
-        if (testRes.ok || testRes.status < 500) {
-          serverAvailable = true;
-        }
-      } catch {
-        serverAvailable = false;
-      }
+        // Skip paths we've already handled
+        if (existingPaths.has(track.path)) continue;
 
-      if (!serverAvailable) {
-        // Metadata server is offline/unreachable; local library is already active and ready
-        setSyncing(false);
-        return;
-      }
+        // Build 4 query variants — same strategy as the original app
+        const queries = [
+          `${track.title || ""} ${track.artist || ""}`,
+          track.filename || "",
+          track.title   || "",
+          `${track.artist || ""} ${track.title || ""}`,
+        ];
 
-      // 5. In the background, enrich tracks that have not been matched with Spotify yet
-      const allSongs = await db.songs.toArray();
-      const unSynced = allSongs.filter((s) => !s.is_spotify);
-
-      for (const song of unSynced) {
-        const queries = [song.title].filter(Boolean);
+        let networkError = false;
+        let foundMatch  = false;
 
         for (const query of queries) {
-          try {
-            const reqCtrl = new AbortController();
-            const reqTimer = setTimeout(() => reqCtrl.abort(), 3000);
-            const res = await fetch(
-              `${remoteUrl}/api/tracks/metadata?title=${encodeURIComponent(query)}`,
-              { signal: reqCtrl.signal }
-            );
-            clearTimeout(reqTimer);
+          const q = query.trim();
+          if (!q) continue;
 
-            if (!res.ok) continue;
+          try {
+            const res = await fetch(
+              `${remoteUrl}/api/tracks/metadata?title=${encodeURIComponent(q)}`,
+            );
+
+            if (!res.ok) {
+              // 5xx / 429 → network-level failure, don't mark as permanently unmatched
+              if (res.status >= 500 || res.status === 429) networkError = true;
+              continue;
+            }
 
             const trackData = await res.json();
-            if (trackData && newVerifyMatch(song, trackData)) {
-              await updateSongWithSpotify(song.file_path, trackData);
-              break;
-            }
+
+            if (!verifyMatch(track, trackData)) continue;
+
+            // ✅ Match confirmed — persist with full Spotify metadata
+            await addMatchedSong(track, trackData);
+            matched++;
+            foundMatch = true;
+            break; // stop trying other query variants
           } catch {
-            // Timeout or network error, skip gracefully
+            networkError = true;
           }
         }
+
+        // Record in sync_history so we never re-query this path on future syncs
+        // (only when we completed all queries without a network failure)
+        if (!networkError) {
+          await db.sync_history.put({
+            file_path: track.path,
+            synced_at: Date.now(),
+          });
+        }
+      }
+
+      if (matched > 0) {
+        showToast(`Added ${matched} matched track${matched !== 1 ? "s" : ""} to your library.`, "success");
+      } else {
+        showToast("Sync complete — no new matches found.", "info");
       }
     } catch (err) {
       console.error("Error during sync:", err);
+      showToast("Sync failed unexpectedly. Check the console.", "error");
     } finally {
       setSyncing(false);
     }
   };
 
-  // Verify match function to check if server result matches local track
-  const newVerifyMatch = (localTrack, serverResult) => {
+  // Original 5-check match algorithm (threshold 0.75 — same as the Node app)
+  const verifyMatch = (localTrack, serverResult) => {
     if (!serverResult) return false;
 
     const clean = (str) =>
@@ -109,10 +122,10 @@ export const SyncProvider = ({ children }) => {
         .replace(/[^a-z0-9 ]/g, "")
         .trim();
 
-    const localTitle = clean(localTrack.title);
+    const localTitle  = clean(localTrack.title);
     const serverTitle = clean(serverResult.name);
 
-    const localArtist = clean((localTrack.artist || "").replaceAll(",", " "));
+    const localArtist  = clean((localTrack.artist || "").replaceAll(",", " "));
     const serverArtist = clean(
       (serverResult.artists || [])
         .map((art) => art.name)
@@ -122,32 +135,38 @@ export const SyncProvider = ({ children }) => {
 
     let totalScore = 0;
 
-    // Check if localTitle is included in serverTitle
+    // 1. Title match (weight 0.6)
     if (serverTitle.includes(localTitle) || localTitle.includes(serverTitle)) {
       totalScore += 0.6;
     } else {
-      const titleScore = stringSimilarity.compareTwoStrings(
-        localTitle,
-        serverTitle,
-      );
-      totalScore += titleScore * 0.6;
+      totalScore += stringSimilarity.compareTwoStrings(localTitle, serverTitle) * 0.6;
     }
 
-    // Check if localArtist is included in serverArtist
-    if (
-      serverArtist.includes(localArtist) ||
-      localArtist.includes(serverArtist)
-    ) {
+    // 2. Artist match (weight 0.4)
+    if (serverArtist.includes(localArtist) || localArtist.includes(serverArtist)) {
       totalScore += 0.4;
     } else {
-      const artistScore = stringSimilarity.compareTwoStrings(
-        localArtist,
-        serverArtist,
-      );
-      totalScore += artistScore * 0.4;
+      totalScore += stringSimilarity.compareTwoStrings(localArtist, serverArtist) * 0.4;
     }
 
-    return totalScore >= 0.7;
+    // 3. Bonus: ALL individual local artists found in serverArtist (+0.1)
+    const localArtistsArray = (localTrack.artist || "").split(" ");
+    const allArtistsIncluded = localArtistsArray.every((art) =>
+      serverArtist.includes(clean(art)),
+    );
+    if (allArtistsIncluded) totalScore += 0.1;
+
+    // 4. Bonus: serverTitle contains localArtist (feat. / collab in title) (+0.1)
+    if (serverTitle.includes(localArtist) || localArtist.includes(serverTitle)) {
+      totalScore += 0.1;
+    }
+
+    // 5. Bonus: serverArtist contains localTitle (rare artist-as-title edge case) (+0.1)
+    if (serverArtist.includes(localTitle) || localTitle.includes(serverArtist)) {
+      totalScore += 0.1;
+    }
+
+    return totalScore >= 0.75;
   };
 
   const insertTrackToBackUp = (track) => {

@@ -96,9 +96,13 @@ const CollectionPage = () => {
       const rawSongs = await db.songs.toArray();
       const songs = await Promise.all(
         rawSongs.map(async (song) => {
+          const idsToFind = [
+            ...(song.artist_ids || []),
+            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+          ];
           const artists = await db.artists
             .where("id")
-            .anyOf(song.artist_ids)
+            .anyOf(idsToFind)
             .toArray();
           const album = await db.albums.get(song.album_id);
           return { ...song, artists, album };
@@ -122,9 +126,13 @@ const CollectionPage = () => {
       const rawSongs = await db.songs.where("album_id").equals(id).toArray();
       const songs = await Promise.all(
         rawSongs.map(async (song) => {
+          const idsToFind = [
+            ...(song.artist_ids || []),
+            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+          ];
           const artists = await db.artists
             .where("id")
-            .anyOf(song.artist_ids)
+            .anyOf(idsToFind)
             .toArray();
           return { ...song, artists, album };
         }),
@@ -151,9 +159,13 @@ const CollectionPage = () => {
 
       const songs = await Promise.all(
         rawSongs.map(async (song) => {
+          const idsToFind = [
+            ...(song.artist_ids || []),
+            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+          ];
           const artists = await db.artists
             .where("id")
-            .anyOf(song.artist_ids)
+            .anyOf(idsToFind)
             .toArray();
           const alb = await db.albums.get(song.album_id);
           return { ...song, artists, album: alb };
