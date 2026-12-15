@@ -18,6 +18,7 @@ import Queue from "./Queue";
 import { formatDuration } from "../data/utils";
 import AddtoPlayList from "./AddtoPlayList";
 import { AnimatePresence } from "framer-motion";
+import { icons } from "../utils/index"
 
 const Player = () => {
   const {
@@ -51,14 +52,14 @@ const Player = () => {
   const bgImage =
     currentTrack.images?.[0]?.url ||
     currentTrack.album?.images?.[0]?.url ||
-    "/assets/icon.png";
+    icons.logo;
   const smallImage =
     currentTrack.images?.[2]?.url ||
     currentTrack.images?.[1]?.url ||
     currentTrack.images?.[0]?.url ||
     currentTrack.album?.images?.[1]?.url ||
     currentTrack.album?.images?.[0]?.url ||
-    "/assets/icon.png";
+    icons.logo;
 
   return (
     <>

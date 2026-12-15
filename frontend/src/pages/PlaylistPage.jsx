@@ -98,7 +98,9 @@ const CollectionPage = () => {
         rawSongs.map(async (song) => {
           const idsToFind = [
             ...(song.artist_ids || []),
-            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+            ...(song.artist_ids || []).map((aId) =>
+              !isNaN(Number(aId)) ? Number(aId) : String(aId)
+            ),
           ];
           const artists = await db.artists
             .where("id")
@@ -106,7 +108,7 @@ const CollectionPage = () => {
             .toArray();
           const album = await db.albums.get(song.album_id);
           return { ...song, artists, album };
-        }),
+        })
       );
 
       return {
@@ -128,14 +130,16 @@ const CollectionPage = () => {
         rawSongs.map(async (song) => {
           const idsToFind = [
             ...(song.artist_ids || []),
-            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+            ...(song.artist_ids || []).map((aId) =>
+              !isNaN(Number(aId)) ? Number(aId) : String(aId)
+            ),
           ];
           const artists = await db.artists
             .where("id")
             .anyOf(idsToFind)
             .toArray();
           return { ...song, artists, album };
-        }),
+        })
       );
 
       return {
@@ -161,7 +165,9 @@ const CollectionPage = () => {
         rawSongs.map(async (song) => {
           const idsToFind = [
             ...(song.artist_ids || []),
-            ...(song.artist_ids || []).map((aId) => (!isNaN(Number(aId)) ? Number(aId) : String(aId))),
+            ...(song.artist_ids || []).map((aId) =>
+              !isNaN(Number(aId)) ? Number(aId) : String(aId)
+            ),
           ];
           const artists = await db.artists
             .where("id")
@@ -169,7 +175,7 @@ const CollectionPage = () => {
             .toArray();
           const alb = await db.albums.get(song.album_id);
           return { ...song, artists, album: alb };
-        }),
+        })
       );
 
       return {
@@ -226,8 +232,8 @@ const CollectionPage = () => {
       (song) =>
         song.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         song.artists.some((a) =>
-          a.name.toLowerCase().includes(searchQuery.toLowerCase()),
-        ),
+          a.name.toLowerCase().includes(searchQuery.toLowerCase())
+        )
     ) || [];
 
   if (!collectionData) return <Loading />;
@@ -464,7 +470,7 @@ const CollectionPage = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         setActiveMenu(
-                          activeMenu === track.id ? null : track.id,
+                          activeMenu === track.id ? null : track.id
                         );
                       }}
                       className="p-2 rounded-xl hover:bg-bgMain text-text-muted transition-colors"

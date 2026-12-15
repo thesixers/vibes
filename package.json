@@ -1,6 +1,6 @@
 {
   "name": "vibes",
-  "version": "2.1.2",
+  "version": "2.2.0",
   "description": "Cross-platform lightweight music player with local file management and smart Spotify metadata matching powered by Wails v2 and Go.",
   "scripts": {
     "dev": "PATH=\"$HOME/go/bin:$HOME/.local/bin:$PATH\" wails dev -tags webkit2_41",

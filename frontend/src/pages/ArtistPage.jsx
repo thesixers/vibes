@@ -27,6 +27,8 @@ const ArtistPage = () => {
 
     if (!artist) return null;
 
+    console.log(artist)
+
     // 2. Fetch all songs that belong to this artist using the artist id
     const rawSongs = await db.songs
       .filter((song) => {
@@ -178,6 +180,7 @@ const ArtistPage = () => {
             <div className="h-px w-8 bg-primary/40" />
           </h2>
 
+          {/* LEFT: TRACKLIST (High Density) */}
           <div className="space-y-1">
             {songs.map((song, index) => {
               const isCurrent = currentTrack?.id === song.id;

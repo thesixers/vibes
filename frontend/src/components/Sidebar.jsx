@@ -17,7 +17,7 @@ import {
 import { db } from "../data/db";
 import { useSync } from "../context/SyncContext";
 import ThemeToggle from "./ThemeToggle";
-import icon from "../assets/icon.png";
+import { icons } from "../utils/index"
 
 const Sidebar = () => {
   const navigate = useNavigate();
@@ -61,7 +61,7 @@ const Sidebar = () => {
         {!isCollapsed && (
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl overflow-hidden  from-primary  flex items-center justify-center text-white shadow-soft">
-              <img src={icon} alt="Vibes Logo" className="w-full h-full" />
+              <img src={icons.logo} alt="Vibes Logo" className="w-full h-full" />
             </div>
             <div className="flex flex-col">
               <span className="font-black text-xl tracking-tight text-text-main leading-none">

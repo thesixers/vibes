@@ -1,139 +1,164 @@
-import React from "react";
-import ReactDOM from "react-dom";
+import React, { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { Check, ListMusic, Music, Plus } from "lucide-react";
 import { db } from "../data/db";
-import { useSync } from "../context/SyncContext";
 import { useToast } from "../context/ToastContext";
-import { Check, Music, X, Plus, ListMusic } from "lucide-react";
+import { M3Modal } from "./m3/M3Primitives";
 
-export default function AddtoPlayList({ songToAction, setSongToAction }) {
-  const { setShowPlaylistForm } = useSync();
+export default function AddtoPlayList({
+  songId,
+  songIds = null,
+  songToAction,
+  setSongToAction,
+  onClose,
+}) {
   const { showToast } = useToast();
-  const allPlaylists = useLiveQuery(() => db.playlists.toArray()) || [];
+  const playlists = useLiveQuery(() => db.playlists.toArray(), []) || [];
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
 
-  const handleTogglePlaylist = async (playlist) => {
-    if (!songToAction) return;
-    try {
-      const currentSongs = playlist.song_ids || [];
-      const isIncluded = currentSongs.includes(songToAction);
-      let newSongs = isIncluded
-        ? currentSongs.filter((id) => id !== songToAction)
-        : [...currentSongs, songToAction];
+  const targetIds = Array.isArray(songIds) && songIds.length > 0
+    ? songIds
+    : songId
+      ? [songId]
+      : songToAction
+        ? [songToAction]
+        : [];
 
-      await db.playlists.update(playlist.id, { song_ids: newSongs });
-
-      if (!isIncluded) {
-        showToast(`Added to ${playlist.title}`, "success");
-      } else {
-        showToast(`Removed from ${playlist.title}`, "info");
-      }
-    } catch (error) {
-      showToast("Failed to update playlist", "error");
-    }
+  const closeModal = () => {
+    setSongToAction?.(null);
+    onClose?.();
   };
 
-  if (!songToAction) return;
+  if (targetIds.length === 0) return null;
 
-  return ReactDOM.createPortal(
-    /* BACKDROP */
-    <div
-      className="fixed inset-0 z-[110] bg-black/40 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={() => setSongToAction(null)}
-    >
-        {/* MODAL CARD */}
-        <div
-          className="bg-surface border border-slate-200 dark:border-white/10 w-full max-w-sm rounded-[2rem] overflow-hidden shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="p-5 border-b border-slate-100 dark:border-white/5 flex justify-between items-center bg-slate-50/50 dark:bg-white/5">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-full bg-primary/10 text-primary">
-                <ListMusic size={18} />
-              </div>
-              <h3 className="text-lg font-bold text-text-main">
-                Add to Playlist
-              </h3>
+  const handleTogglePlaylist = async (pl) => {
+    const existing = Array.isArray(pl.song_ids) ? pl.song_ids : [];
+    const allPresent = targetIds.every((id) => existing.includes(id));
+
+    const nextIds = allPresent
+      ? existing.filter((id) => !targetIds.includes(id))
+      : [...existing, ...targetIds.filter((id) => !existing.includes(id))];
+
+    await db.playlists.update(pl.id, {
+      song_ids: nextIds,
+      updated_at: new Date().toISOString(),
+    });
+    showToast(
+      allPresent
+        ? `Removed from ${pl.title}`
+        : `Added ${targetIds.length} track${targetIds.length > 1 ? "s" : ""} to ${pl.title}`,
+      "success"
+    );
+    if (targetIds.length > 1) closeModal();
+  };
+
+  const handleQuickCreate = async (e) => {
+    e.preventDefault();
+    const title = newName.trim();
+    if (!title) return;
+    await db.playlists.add({
+      title,
+      description: "",
+      song_ids: targetIds,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    setNewName("");
+    setCreating(false);
+    showToast(`Created "${title}" with ${targetIds.length} track${targetIds.length > 1 ? "s" : ""}.`, "success");
+    closeModal();
+  };
+
+  return (
+    <M3Modal open={true} onClose={closeModal} title="Add to Playlist" maxWidth="max-w-sm">
+      <div className="p-4 space-y-3">
+        {creating ? (
+          <form onSubmit={handleQuickCreate} className="space-y-2.5 p-2">
+            <input
+              type="text"
+              autoFocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="New playlist name"
+              className="w-full px-3.5 py-2.5 rounded-2xl text-sm border outline-none"
+              style={{
+                backgroundColor: "var(--m3-surface-container-low)",
+                borderColor: "var(--m3-outline)",
+              }}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCreating(false)}
+                className="px-3.5 py-1.5 rounded-full text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: "var(--m3-surface-container-high)" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: "var(--m3-primary)", color: "var(--m3-on-primary)" }}
+              >
+                Create &amp; Add
+              </button>
             </div>
-            <button
-              onClick={() => setSongToAction(null)}
-              className="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-white/10 text-text-muted hover:text-text-main transition-colors"
-            >
-              <X size={20} />
-            </button>
-          </div>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="w-full px-4 py-3 rounded-2xl flex items-center gap-3 text-sm font-bold cursor-pointer"
+            style={{
+              backgroundColor: "var(--m3-primary-container)",
+              color: "var(--m3-on-primary-container)",
+            }}
+          >
+            <Plus size={17} /> New Playlist
+          </button>
+        )}
 
-          {/* Playlist List */}
-          <div className="max-h-80 overflow-y-auto custom-scrollbar p-3 space-y-1">
-            {allPlaylists.length === 0 ? (
-              <div className="p-8 text-center text-text-muted flex flex-col items-center gap-2">
-                <Music size={32} className="opacity-20" />
-                <p className="text-sm">No playlists found.</p>
-              </div>
-            ) : (
-              allPlaylists.map((pl) => {
-                const isIncluded = pl.song_ids?.includes(songToAction);
-
-                return (
-                  <button
-                    key={pl.id}
-                    onClick={() => handleTogglePlaylist(pl)}
-                    className={`w-full flex items-center gap-3 p-3 rounded-2xl transition-all text-left group border ${
-                      isIncluded
-                        ? "bg-primary/5 border-primary/20"
-                        : "hover:bg-slate-50 dark:hover:bg-white/5 border-transparent"
-                    }`}
-                  >
-                    <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/10 overflow-hidden flex-shrink-0 relative shadow-sm">
-                      {pl.cover_image?.url ? (
-                        <img
-                          src={pl.cover_image.url}
-                          className="w-full h-full object-cover"
-                          alt={pl.title}
-                        />
-                      ) : (
-                        <Music className="w-5 h-5 m-auto absolute inset-0 text-text-muted" />
-                      )}
+        <div className="max-h-72 overflow-y-auto space-y-1.5">
+          {playlists.length === 0 ? (
+            <div className="py-10 text-center text-xs opacity-60 flex flex-col items-center gap-2">
+              <Music size={26} />
+              <span>No playlists yet</span>
+            </div>
+          ) : (
+            playlists.map((pl) => {
+              const allPresent = targetIds.every((id) => (pl.song_ids || []).includes(id));
+              return (
+                <button
+                  key={pl.id}
+                  type="button"
+                  onClick={() => handleTogglePlaylist(pl)}
+                  className="w-full px-3.5 py-3 rounded-2xl flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-white/5"
+                  style={{
+                    backgroundColor: allPresent
+                      ? "var(--m3-secondary-container)"
+                      : "var(--m3-surface-container-low)",
+                    color: allPresent
+                      ? "var(--m3-on-secondary-container)"
+                      : "var(--m3-on-surface)",
+                  }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ListMusic size={17} style={{ color: "var(--m3-primary)" }} />
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">{pl.title}</div>
+                      <div className="text-[11px] opacity-70">
+                        {(pl.song_ids || []).length} tracks
+                      </div>
                     </div>
-
-                    <div className="flex-1 min-w-0">
-                      <p
-                        className={`font-bold truncate ${isIncluded ? "text-primary" : "text-text-main"}`}
-                      >
-                        {pl.title}
-                      </p>
-                      <p className="text-xs text-text-muted font-medium">
-                        {pl.song_ids ? pl.song_ids.length : 0} tracks
-                      </p>
-                    </div>
-
-                    <div
-                      className={`w-6 h-6 rounded-full border flex items-center justify-center transition-all ${
-                        isIncluded
-                          ? "bg-primary border-primary text-white scale-100"
-                          : "border-slate-300 dark:border-white/20 text-transparent scale-90 group-hover:border-primary/50"
-                      }`}
-                    >
-                      <Check size={14} strokeWidth={3} />
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="p-4 border-t border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-white/5">
-            <button
-              onClick={() => setShowPlaylistForm(true)}
-              className="w-full flex items-center justify-center gap-2 bg-white dark:bg-white/10 hover:bg-slate-50 dark:hover:bg-white/20 text-text-main py-3 rounded-xl font-bold border border-slate-200 dark:border-white/10 shadow-sm transition-all hover:-translate-y-0.5"
-            >
-              <Plus size={18} className="text-primary" />
-              <span>New Playlist</span>
-            </button>
-          </div>
+                  </div>
+                  {allPresent && <Check size={16} />}
+                </button>
+              );
+            })
+          )}
         </div>
-      </div>,
-    document.body,
+      </div>
+    </M3Modal>
   );
 }

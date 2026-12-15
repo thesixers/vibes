@@ -1,298 +1,609 @@
-import { createContext, useContext, useState, useEffect, useRef } from "react";
-import { db } from "../data/db.ts";
-import { addMatchedSong } from "../data/db_utils.ts";
-import stringSimilarity from "string-similarity";
-import useOnlineStatus from "../hooks/useOnlineStatus.jsx";
-import { remoteUrl } from "../data/utils.js";
+import { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
+import { db } from "../data/db";
+import {
+  addMatchedSong,
+  addUnresolvedLocalSong,
+  backfillLegacySongMetadata,
+  promoteCloudSongToLocal,
+  upsertCloudSong,
+} from "../data/db_utils";
+import { buildSearchQueries, verifyMatch } from "../data/trackMatcher.js";
+import useOnlineStatus from "../hooks/useOnlineStatus";
+import {
+  DEFAULT_VIBES_API_URL,
+  getCloudDownloadUrl,
+  normalizeServerUrl,
+} from "../data/utils";
+import { usePreferences } from "./PreferencesContext";
 import { useToast } from "./ToastContext";
-import { LoadMusicLibrary, GetTrackBuffer } from "../../wailsjs/go/main/App";
+import { wailsBridge } from "../data/wailsBridge";
 
-const SyncContext = createContext();
+const SyncContext = createContext(null);
 
 export const SyncProvider = ({ children }) => {
   const { showToast } = useToast();
+  const { prefs, setPref } = usePreferences();
+  const isOnline = useOnlineStatus();
+
   const [syncing, setSyncing] = useState(false);
+  const [backingUpAll, setBackingUpAll] = useState(false);
+  const [syncProgress, setSyncProgress] = useState({
+    phase: "",
+    processed: 0,
+    total: 0,
+    percent: 0,
+  });
   const [showPlaylistForm, setShowPlaylistForm] = useState(false);
   const [backUpIdList, setBackUpIdList] = useState([]);
-  const isOnline = useOnlineStatus();
+  const [downloadingIds, setDownloadingIds] = useState([]);
+
   const backUpMap = useRef(new Map());
+  const syncLockRef = useRef(false);
+  const backupAllLockRef = useRef(false);
+  const initialTriggeredRef = useRef(false);
 
-  const handleSync = async () => {
-    if (!isOnline) {
-      showToast("You're offline — sync requires an internet connection.", "info");
-      return;
-    }
-    setSyncing(true);
+  const serverUrl = normalizeServerUrl(prefs.vibesServerUrl || DEFAULT_VIBES_API_URL);
 
-    try {
-      // 1. Load already-indexed paths (songs) + previously-attempted paths (sync_history)
-      //    so we never re-query the server for tracks we've already resolved
-      const songPaths    = (await db.songs.toArray()).map((s) => s.file_path);
-      const historyPaths = (await db.sync_history.toArray()).map((s) => s.file_path);
-      const existingPaths = new Set([...songPaths, ...historyPaths]);
-
-      // 2. Scan local ~/Music via Go backend
-      const tracks = await LoadMusicLibrary();
-
-      if (!tracks || tracks.length === 0) {
-        showToast("No music files found in ~/Music", "info");
-        return;
+  const testServerConnection = useCallback(
+    async (candidateUrl) => {
+      const target = normalizeServerUrl(candidateUrl || serverUrl);
+      try {
+        const res = await fetch(`${target}/api/tracks/tracks?page=1&limit=1`);
+        return { ok: res.ok, status: res.status, url: target };
+      } catch (err) {
+        return { ok: false, status: 0, error: String(err), url: target };
       }
+    },
+    [serverUrl]
+  );
 
-      // 3. For each new track, try up to 4 query variants against the cloud server
-      //    Only tracks that pass the match scorer are written to IndexedDB
-      let matched = 0;
+  const fetchCloudCatalog = useCallback(
+    async (baseUrl) => {
+      let page = 1;
+      const limit = 100;
+      let totalPages = 1;
+      let synced = 0;
 
-      for (const track of tracks) {
-        if (!track?.path) continue;
-
-        // Skip paths we've already handled
-        if (existingPaths.has(track.path)) continue;
-
-        // Build 4 query variants — same strategy as the original app
-        const queries = [
-          `${track.title || ""} ${track.artist || ""}`,
-          track.filename || "",
-          track.title   || "",
-          `${track.artist || ""} ${track.title || ""}`,
-        ];
-
-        let networkError = false;
-        let foundMatch  = false;
-
-        for (const query of queries) {
-          const q = query.trim();
-          if (!q) continue;
-
-          try {
-            const res = await fetch(
-              `${remoteUrl}/api/tracks/metadata?title=${encodeURIComponent(q)}`,
-            );
-
-            if (!res.ok) {
-              // 5xx / 429 → network-level failure, don't mark as permanently unmatched
-              if (res.status >= 500 || res.status === 429) networkError = true;
-              continue;
-            }
-
-            const trackData = await res.json();
-
-            if (!verifyMatch(track, trackData)) continue;
-
-            // ✅ Match confirmed — persist with full Spotify metadata
-            await addMatchedSong(track, trackData);
-            matched++;
-            foundMatch = true;
-            break; // stop trying other query variants
-          } catch {
-            networkError = true;
-          }
+      while (page <= totalPages) {
+        const res = await fetch(
+          `${baseUrl}/api/tracks/tracks?page=${page}&limit=${limit}`
+        );
+        if (!res.ok) {
+          throw new Error(`Vibes server responded with ${res.status}`);
         }
+        const payload = await res.json();
+        const items = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.tracks)
+            ? payload.tracks
+            : Array.isArray(payload?.data)
+              ? payload.data
+              : [];
+        totalPages = Number(payload?.totalPages || payload?.pagination?.totalPages || 1);
 
-        // Record in sync_history so we never re-query this path on future syncs
-        // (only when we completed all queries without a network failure)
-        if (!networkError) {
-          await db.sync_history.put({
-            file_path: track.path,
-            synced_at: Date.now(),
+        for (const track of items) {
+          const outcome = await upsertCloudSong(track);
+          if (outcome === "added") synced++;
+        }
+        page++;
+        if (items.length === 0) break;
+      }
+      return synced;
+    },
+    []
+  );
+
+  const hydrateArtistImageIfNeeded = useCallback(async (artist) => {
+    if (!artist || (Array.isArray(artist.images) && artist.images.length > 0)) return;
+    if (Date.now() - (artist.updated_at || 0) < 7 * 24 * 60 * 60 * 1000) return;
+    try {
+      const resp = await wailsBridge.httpRequest({
+        method: "GET",
+        url: `https://api.deezer.com/search/artist?q=${encodeURIComponent(artist.name)}&limit=1`,
+      });
+      if (resp?.ok && resp.body) {
+        const parsed = JSON.parse(resp.body);
+        const hit = parsed?.data?.[0];
+        const imgUrl = hit?.picture_xl || hit?.picture_big || hit?.picture_medium;
+        if (imgUrl) {
+          await db.artists.update(artist.id, {
+            images: [{ url: imgUrl, width: 500, height: 500 }],
+            updated_at: Date.now(),
           });
         }
       }
-
-      if (matched > 0) {
-        showToast(`Added ${matched} matched track${matched !== 1 ? "s" : ""} to your library.`, "success");
-      } else {
-        showToast("Sync complete — no new matches found.", "info");
-      }
-    } catch (err) {
-      console.error("Error during sync:", err);
-      showToast("Sync failed unexpectedly. Check the console.", "error");
-    } finally {
-      setSyncing(false);
+    } catch {
+      // Best-effort only
     }
-  };
+  }, []);
 
-  // Original 5-check match algorithm (threshold 0.75 — same as the Node app)
-  const verifyMatch = (localTrack, serverResult) => {
-    if (!serverResult) return false;
+  const handleSync = useCallback(
+    async ({ fullRescan = false, silent = false } = {}) => {
+      if (syncLockRef.current) return;
+      syncLockRef.current = true;
+      setSyncing(true);
 
-    const clean = (str) =>
-      str
-        ?.toLowerCase()
-        .replace(/[^a-z0-9 ]/g, "")
-        .trim();
+      let matched = 0;
+      let cloudAdded = 0;
+      let unresolvedAdded = 0;
 
-    const localTitle  = clean(localTrack.title);
-    const serverTitle = clean(serverResult.name);
-
-    const localArtist  = clean((localTrack.artist || "").replaceAll(",", " "));
-    const serverArtist = clean(
-      (serverResult.artists || [])
-        .map((art) => art.name)
-        .join(" ")
-        .replaceAll(",", " "),
-    );
-
-    let totalScore = 0;
-
-    // 1. Title match (weight 0.6)
-    if (serverTitle.includes(localTitle) || localTitle.includes(serverTitle)) {
-      totalScore += 0.6;
-    } else {
-      totalScore += stringSimilarity.compareTwoStrings(localTitle, serverTitle) * 0.6;
-    }
-
-    // 2. Artist match (weight 0.4)
-    if (serverArtist.includes(localArtist) || localArtist.includes(serverArtist)) {
-      totalScore += 0.4;
-    } else {
-      totalScore += stringSimilarity.compareTwoStrings(localArtist, serverArtist) * 0.4;
-    }
-
-    // 3. Bonus: ALL individual local artists found in serverArtist (+0.1)
-    const localArtistsArray = (localTrack.artist || "").split(" ");
-    const allArtistsIncluded = localArtistsArray.every((art) =>
-      serverArtist.includes(clean(art)),
-    );
-    if (allArtistsIncluded) totalScore += 0.1;
-
-    // 4. Bonus: serverTitle contains localArtist (feat. / collab in title) (+0.1)
-    if (serverTitle.includes(localArtist) || localArtist.includes(serverTitle)) {
-      totalScore += 0.1;
-    }
-
-    // 5. Bonus: serverArtist contains localTitle (rare artist-as-title edge case) (+0.1)
-    if (serverArtist.includes(localTitle) || localTitle.includes(serverArtist)) {
-      totalScore += 0.1;
-    }
-
-    return totalScore >= 0.75;
-  };
-
-  const insertTrackToBackUp = (track) => {
-    if (!track) return;
-    setBackUpIdList([...backUpIdList, track.id]);
-    backUpMap.current.set(track.id, { ...track, status: "pending" });
-  };
-
-  const backUpTrack = async (trackId) => {
-    const track = backUpMap.current.get(trackId);
-    if (!track || track.status !== "pending" || track.is_backed_up) return;
-
-    try {
-      // check if the song is already backedup
-      const isBackedUp = await fetch(
-        `${remoteUrl}/api/tracks/checkbackup/${track.id}`,
-      );
-      const { isUploaded } = await isBackedUp.json();
-
-      if (isBackedUp.ok && isUploaded) {
-        updateBackupState(track, "complete");
-        return;
-      }
-
-      if (!isBackedUp.ok) throw new Error("something happened");
-
-      const { buffer, contentType, fileName } =
-        await GetTrackBuffer(track.file_path);
-
-      if (!buffer) {
-        showToast(
-          "File not found for backup. It may have been moved or deleted.",
-          "error",
-        );
-        return;
-      }
-
-      let rawBuffer = buffer;
-      if (typeof buffer === "string") {
-        const binaryStr = atob(buffer);
-        const len = binaryStr.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binaryStr.charCodeAt(i);
+      try {
+        // 1. Pull Vibes Cloud catalog when online
+        if (isOnline) {
+          setSyncProgress({ phase: "Syncing Vibes Cloud library...", processed: 0, total: 1, percent: 8 });
+          try {
+            cloudAdded = await fetchCloudCatalog(serverUrl);
+            await setPref("vibesLastSyncTime", Date.now());
+          } catch (cloudErr) {
+            console.warn("Vibes cloud catalog sync skipped:", cloudErr);
+          }
         }
-        rawBuffer = bytes.buffer;
+
+        // 2. Scan allowed local folders excluding blocked subdirectories
+        setSyncProgress({ phase: "Scanning local music folders...", processed: 0, total: 1, percent: 22 });
+        const scannedTracks = await wailsBridge.scanMusicDirectories(
+          prefs.allowedDirectories,
+          prefs.blockedDirectories
+        );
+
+        const activePathSet = new Set(
+          (scannedTracks || []).map((t) => t?.path).filter(Boolean)
+        );
+
+        // Clean deleted local paths cleanly (cloud-backed songs fall back to cloud, unbacked removed)
+        const existingLocalSongs = await db.songs
+          .filter((s) => Boolean(s.file_path))
+          .toArray();
+        for (const existing of existingLocalSongs) {
+          if (!activePathSet.has(existing.file_path)) {
+            if (existing.is_backed_up && existing.spotify_id) {
+              await db.songs.update(existing.id, {
+                file_path: "",
+                raw_path: "",
+                source_type: "cloud",
+              });
+            } else {
+              await db.songs.delete(existing.id);
+            }
+            await db.vibes_local_sync_cache.delete(existing.file_path);
+          }
+        }
+
+        if (!scannedTracks || scannedTracks.length === 0) {
+          if (!silent) {
+            showToast(
+              cloudAdded > 0
+                ? `Synced ${cloudAdded} cloud track${cloudAdded === 1 ? "" : "s"}.`
+                : "Sync complete.",
+              "info"
+            );
+          }
+          return;
+        }
+
+        const cacheRows = fullRescan ? [] : await db.vibes_local_sync_cache.toArray();
+        const cacheMap = new Map(cacheRows.map((c) => [c.file_path, c]));
+        const existingUnresolvedByPath = new Set(
+          existingLocalSongs
+            .filter((s) => s.source_type === "unresolved")
+            .map((s) => s.file_path)
+        );
+        const indexedSongsByPath = new Set(
+          (await db.songs.filter((s) => Boolean(s.file_path)).toArray())
+            .filter((s) => !(fullRescan && existingUnresolvedByPath.has(s.file_path)))
+            .map((s) => s.file_path)
+        );
+
+        if (fullRescan && existingUnresolvedByPath.size > 0) {
+          for (const uPath of existingUnresolvedByPath) {
+            const stale = await db.songs.where("file_path").equals(uPath).first();
+            if (stale && stale.source_type === "unresolved") {
+              await db.songs.delete(stale.id);
+            }
+          }
+        }
+
+        const pendingTracks = [];
+        for (const track of scannedTracks) {
+          if (!track?.path || indexedSongsByPath.has(track.path)) continue;
+          const cached = cacheMap.get(track.path);
+          if (cached?.status === "matched" && cached.track_json) {
+            try {
+              const parsed = JSON.parse(cached.track_json);
+              const out = await addMatchedSong(track, parsed);
+              if (out === "added" || out === "upgraded") matched++;
+              continue;
+            } catch {
+              // Fall through to re-resolve
+            }
+          } else if (cached?.status === "unresolved") {
+            const out = await addUnresolvedLocalSong(track, prefs);
+            if (out === "added") unresolvedAdded++;
+            continue;
+          }
+          pendingTracks.push(track);
+        }
+
+        // 3. Resolve unindexed local tracks online, or place offline/unmatched tracks under UNRESOLVED cleanly
+        const total = pendingTracks.length;
+        let processed = 0;
+
+        if (!isOnline) {
+          for (const track of pendingTracks) {
+            const out = await addUnresolvedLocalSong(track, prefs);
+            if (out === "added") unresolvedAdded++;
+            processed++;
+            setSyncProgress({
+              phase: "Indexing local library (offline)...",
+              processed,
+              total,
+              percent: 30 + Math.round((processed / Math.max(total, 1)) * 68),
+            });
+          }
+        } else {
+          const CONCURRENCY = 3;
+          let cursor = 0;
+
+          const resolveOneTrack = async (track) => {
+            const queries = buildSearchQueries(track);
+            let networkError = false;
+            let matchedData = null;
+
+            for (const q of queries) {
+              try {
+                const res = await fetch(
+                  `${serverUrl}/api/tracks/metadata?title=${encodeURIComponent(q)}`
+                );
+                if (!res.ok) {
+                  if (res.status === 429) {
+                    networkError = true;
+                    await new Promise((r) => setTimeout(r, 1200));
+                    break;
+                  }
+                  if (res.status >= 500) networkError = true;
+                  continue;
+                }
+                const trackData = await res.json();
+                if (!verifyMatch(track, trackData)) continue;
+                matchedData = trackData;
+                break;
+              } catch {
+                networkError = true;
+                break;
+              }
+            }
+
+            if (matchedData) {
+              const outcome = await addMatchedSong(track, matchedData);
+              if (outcome === "added" || outcome === "upgraded") matched++;
+              await db.vibes_local_sync_cache.put({
+                file_path: track.path,
+                status: "matched",
+                spotify_id: String(matchedData.spotify_id || matchedData.id || ""),
+                track_json: JSON.stringify(matchedData),
+                updated_at: Date.now(),
+              });
+            } else {
+              const out = await addUnresolvedLocalSong(track, prefs);
+              if (out === "added") unresolvedAdded++;
+              if (!networkError) {
+                await db.vibes_local_sync_cache.put({
+                  file_path: track.path,
+                  status: "unresolved",
+                  updated_at: Date.now(),
+                });
+              }
+            }
+
+            processed++;
+            setSyncProgress({
+              phase: "Resolving tracks against Vibes & Spotify...",
+              processed,
+              total,
+              percent: 30 + Math.round((processed / Math.max(total, 1)) * 68),
+            });
+          };
+
+          const workers = Array.from(
+            { length: Math.min(CONCURRENCY, pendingTracks.length) },
+            async () => {
+              while (cursor < pendingTracks.length) {
+                const next = pendingTracks[cursor++];
+                await resolveOneTrack(next);
+              }
+            }
+          );
+          await Promise.all(workers);
+        }
+
+        // Auto-backup newly matched tracks if enabled
+        if (isOnline && prefs.vibesAutoBackup) {
+          const candidates = await db.songs
+            .filter(
+              (s) =>
+                s.source_type === "local" &&
+                Boolean(s.spotify_id) &&
+                Boolean(s.file_path) &&
+                !s.is_backed_up
+            )
+            .toArray();
+          if (candidates.length > 0) {
+            setBackUpIdList((prev) => [
+              ...new Set([...prev, ...candidates.map((c) => c.id)]),
+            ]);
+            candidates.forEach((c) => {
+              backUpMap.current.set(c.id, { ...c, status: "pending" });
+            });
+          }
+        }
+
+        if (!silent) {
+          const parts = [];
+          if (cloudAdded > 0) parts.push(`${cloudAdded} cloud`);
+          if (matched > 0) parts.push(`${matched} matched local`);
+          if (unresolvedAdded > 0) parts.push(`${unresolvedAdded} unresolved`);
+          showToast(
+            parts.length > 0
+              ? `Synced ${parts.join(", ")} track${parts.length > 1 ? "s" : ""}.`
+              : "Library is up to date.",
+            parts.length > 0 ? "success" : "info"
+          );
+        }
+      } catch (err) {
+        console.error("Error during sync:", err);
+        if (!silent) showToast("Sync failed unexpectedly.", "error");
+      } finally {
+        syncLockRef.current = false;
+        setSyncing(false);
+        setSyncProgress({ phase: "", processed: 0, total: 0, percent: 0 });
       }
+    },
+    [isOnline, serverUrl, prefs, setPref, fetchCloudCatalog, showToast]
+  );
 
-      const blob = new Blob([rawBuffer], { type: contentType });
-      const formData = new FormData();
-      formData.append("file", blob, fileName);
-      formData.append(
-        "metadata",
-        JSON.stringify({ ...track, file_path: null, fileName }),
-      );
+  const insertTrackToBackUp = useCallback((track) => {
+    if (!track) return;
+    setBackUpIdList((prev) => (prev.includes(track.id) ? prev : [...prev, track.id]));
+    backUpMap.current.set(track.id, { ...track, status: "pending" });
+  }, []);
 
-      const res = await fetch(`${remoteUrl}/api/tracks/upload`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (res.ok) {
-        updateBackupState(track, "complete");
-      } else {
-        throw new Error(`Backup failed with status ${res.status}`);
-      }
-    } catch (err) {
-      console.warn("Backup failed for track:", track.title, err);
-      updateBackupState(track, "failed");
-    }
-  };
-
-  const updateBackupState = async (track, status) => {
+  const updateBackupState = useCallback(async (track, status) => {
     backUpMap.current.set(track.id, { ...track, status });
     setBackUpIdList((prev) => prev.filter((id) => id !== track.id));
-    if (status == "complete")
+    if (status === "complete") {
       await db.songs.update(track.id, { is_backed_up: true });
-  };
+    }
+  }, []);
 
-  const removeTrackFromBackUp = (trackId) => {
-    backUpMap.current.delete(trackId);
-  };
+  const backUpTrack = useCallback(
+    async (trackOrId) => {
+      const id = typeof trackOrId === "string" ? trackOrId : trackOrId?.id;
+      const track =
+        (typeof trackOrId === "object" ? trackOrId : null) ||
+        backUpMap.current.get(id) ||
+        (id ? await db.songs.get(id) : null);
 
-  const getTrackBackUpStatus = (trackId) => {
-    const track = backUpMap.current.get(trackId);
-    return track ? track.status : null;
-  };
+      if (!track || track.is_backed_up) return false;
+      const spotifyId = String(track.spotify_id || "").trim();
+      if (!spotifyId || !track.file_path) {
+        updateBackupState(track, "failed");
+        return false;
+      }
+
+      try {
+        const checkResp = await fetch(
+          `${serverUrl}/api/tracks/checkbackup/${encodeURIComponent(spotifyId)}`
+        );
+        if (checkResp.ok) {
+          const { isUploaded } = await checkResp.json();
+          if (isUploaded) {
+            await updateBackupState(track, "complete");
+            return true;
+          }
+        }
+
+        const bufPayload = await wailsBridge.getTrackBuffer(
+          track.raw_path || track.file_path
+        );
+        if (!bufPayload?.buffer) {
+          await updateBackupState(track, "failed");
+          return false;
+        }
+
+        let rawBuffer = bufPayload.buffer;
+        if (typeof bufPayload.buffer === "string") {
+          const binaryStr = atob(bufPayload.buffer);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let i = 0; i < binaryStr.length; i++) {
+            bytes[i] = binaryStr.charCodeAt(i);
+          }
+          rawBuffer = bytes.buffer;
+        } else if (Array.isArray(bufPayload.buffer)) {
+          rawBuffer = new Uint8Array(bufPayload.buffer).buffer;
+        }
+
+        const blob = new Blob([rawBuffer], {
+          type: bufPayload.contentType || "audio/mpeg",
+        });
+        const formData = new FormData();
+        formData.append("file", blob, bufPayload.fileName);
+        formData.append(
+          "metadata",
+          JSON.stringify({
+            ...track,
+            spotify_id: spotifyId,
+            file_path: null,
+            fileName: bufPayload.fileName,
+          })
+        );
+
+        const uploadRes = await fetch(`${serverUrl}/api/tracks/upload`, {
+          method: "POST",
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          await updateBackupState(track, "failed");
+          return false;
+        }
+
+        await updateBackupState(track, "complete");
+        return true;
+      } catch (err) {
+        console.warn("Backup failed:", track.title, err);
+        await updateBackupState(track, "failed");
+        return false;
+      }
+    },
+    [serverUrl, updateBackupState]
+  );
+
+  const backupAllLocalSongs = useCallback(async () => {
+    if (!isOnline) {
+      showToast("Connect to the internet to back up local songs.", "info");
+      return;
+    }
+    if (backupAllLockRef.current) return;
+    backupAllLockRef.current = true;
+    setBackingUpAll(true);
+
+    try {
+      const pending = await db.songs
+        .filter(
+          (s) =>
+            s.source_type === "local" &&
+            Boolean(s.spotify_id) &&
+            Boolean(s.file_path) &&
+            !s.is_backed_up
+        )
+        .toArray();
+
+      let uploaded = 0;
+      let failed = 0;
+      for (let i = 0; i < pending.length; i++) {
+        setSyncProgress({
+          phase: `Backing up (${i + 1}/${pending.length})...`,
+          processed: i + 1,
+          total: pending.length,
+          percent: Math.round(((i + 1) / Math.max(pending.length, 1)) * 100),
+        });
+        const ok = await backUpTrack(pending[i]);
+        if (ok) uploaded++;
+        else failed++;
+      }
+
+      showToast(
+        pending.length === 0
+          ? "All resolved local songs are already backed up."
+          : `Backed up ${uploaded} track${uploaded === 1 ? "" : "s"}${failed > 0 ? ` (${failed} failed)` : ""}.`,
+        failed > 0 ? "info" : "success"
+      );
+    } finally {
+      backupAllLockRef.current = false;
+      setBackingUpAll(false);
+      setSyncProgress({ phase: "", processed: 0, total: 0, percent: 0 });
+    }
+  }, [isOnline, backUpTrack, showToast]);
+
+  const downloadCloudTrack = useCallback(
+    async (song) => {
+      if (!song) return null;
+      const spotifyId = String(song.spotify_id || song.id || "").trim();
+      if (!spotifyId) return null;
+      if (downloadingIds.includes(song.id)) return null;
+
+      setDownloadingIds((prev) => [...prev, song.id]);
+      try {
+        const res = await wailsBridge.downloadTrackToLocal({
+          url: getCloudDownloadUrl(spotifyId, serverUrl),
+          spotifyId,
+          title: song.title || "Untitled",
+          artist: song.artist || "",
+          album: song.album || "",
+          albumArtist: song.album_artist || song.artist || "",
+          genre: song.genre || "",
+          releaseDate: song.release_date || "",
+          trackNumber: Number(song.track_number) || 1,
+          artworkUrl: song.images?.[0]?.url || "",
+          targetDir: "",
+        });
+        if (!res?.raw_path) {
+          throw new Error("Download failed");
+        }
+        const tech = await wailsBridge.getTrackTechInfo(res.raw_path);
+        await promoteCloudSongToLocal(song.id, res, tech);
+        showToast(`Downloaded "${song.title}" for offline playback.`, "success");
+        return res;
+      } catch (err) {
+        console.error("Download track failed:", err);
+        showToast(`Could not download "${song.title}".`, "error");
+        return null;
+      } finally {
+        setDownloadingIds((prev) => prev.filter((id) => id !== song.id));
+      }
+    },
+    [serverUrl, downloadingIds, showToast]
+  );
+
+  const removeTrackFromBackUp = (trackId) => backUpMap.current.delete(trackId);
+  const getTrackBackUpStatus = (trackId) =>
+    backUpMap.current.get(trackId)?.status || null;
 
   useEffect(() => {
     if (!backUpIdList.length || !isOnline) return;
-    const syncBackUpTracks = async () => {
-      const treshHold = 3;
-      const tracksToBackUp = backUpIdList.slice(0, treshHold);
+    const batch = backUpIdList.slice(0, 3);
+    Promise.all(batch.map((id) => backUpTrack(id)));
+  }, [backUpIdList, isOnline, backUpTrack]);
 
-      await Promise.all(tracksToBackUp.map((id) => backUpTrack(id)));
-    };
+  const clearSyncCache = useCallback(async () => {
+    await db.vibes_local_sync_cache.clear();
+    await db.sync_history.clear();
+    showToast("Rebuild started — re-scanning library...", "info");
+    await handleSync({ fullRescan: true });
+  }, [handleSync, showToast]);
 
-    syncBackUpTracks();
-  }, [backUpIdList, isOnline]);
-
-  const clearSyncCache = async () => {
+  const rebuildDatabase = useCallback(async () => {
     await db.songs.clear();
     await db.albums.clear();
     await db.artists.clear();
+    await db.vibes_local_sync_cache.clear();
     await db.sync_history.clear();
-    showToast("Library cleared. Re-syncing fresh data...", "success");
-    await handleSync();
-  };
+    showToast("Library rebuilt from scratch...", "info");
+    await handleSync({ fullRescan: true });
+  }, [handleSync, showToast]);
+
+  useEffect(() => {
+    if (!initialTriggeredRef.current && prefs.initialSetupDone) {
+      initialTriggeredRef.current = true;
+      backfillLegacySongMetadata()
+        .catch(() => {})
+        .finally(() => {
+          handleSync({ silent: true });
+        });
+    }
+  }, [prefs.initialSetupDone, handleSync]);
 
   const value = {
     syncing,
+    backingUpAll,
+    syncProgress,
     setSyncing,
     showPlaylistForm,
     setShowPlaylistForm,
     isOnline,
     handleSync,
+    testServerConnection,
     insertTrackToBackUp,
+    backUpTrack,
+    backupAllLocalSongs,
+    downloadCloudTrack,
+    downloadingIds,
     backUpIdList,
     getTrackBackUpStatus,
     removeTrackFromBackUp,
     clearSyncCache,
+    rebuildDatabase,
+    hydrateArtistImageIfNeeded,
   };
-
-  useEffect(() => {
-    handleSync();
-  }, []);
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 };
