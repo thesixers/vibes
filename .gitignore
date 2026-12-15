@@ -12,3 +12,4 @@ frontend/package.json.md5
 .vscode
 
 src-tauri/
+build/
